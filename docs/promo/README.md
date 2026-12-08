@@ -67,7 +67,7 @@ Review every generated file at a glance in `.branding/promo/q2psx_promo_contact_
 - **v0.5.0 Release Notes:** `https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.5.0`
 - **Issue Tracker:** `https://github.com/themuffinator/Quake2-PSX-PC/issues`
 - **DarkMatter Discord:** `https://discord.gg/T32mFejwR4`
-- **ModDB Page:** `https://www.moddb.com/mods/q2psx-pc` *(created 8 Dec 2026, still in setup: it needs five gallery images before **Go Live**, then ModDB moderation. Add the link to the Reddit and Discord posts once it is approved.)*
+- **ModDB Page:** `https://www.moddb.com/mods/q2psx-pc` *(created and taken live 8 Dec 2026, with the full-width theme from `moddb.md` section 5. Add the link to the Reddit and Discord posts.)*
 
 ## Recommended rollout order
 

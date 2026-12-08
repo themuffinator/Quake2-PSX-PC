@@ -2,7 +2,7 @@
 
 Complete setup copy for creating the **Q2PSX-PC** ModDB profile, uploading curated artwork/screenshots, and publishing the `v0.5.0` launch news article.
 
-**Status:** the profile exists at <https://www.moddb.com/mods/q2psx-pc> (created 8 Dec 2026, owned by the DarkMatter QUAKE group) with sections 1, 2 and the three form images from section 4 in place. Before **Go Live** ModDB requires at least five gallery images (section 4); a video, a release upload and the section 3 article are recommended.
+**Status:** the profile is live at <https://www.moddb.com/mods/q2psx-pc> (created 8 Dec 2026, owned by the DarkMatter QUAKE group; **Go Live** pressed the same day). Sections 1 and 2, the three form images and six gallery images from section 4 are in place, and the section 5 theme is applied. Still to do: the six gallery images all carry the title "01 q2psx hero launch", so each needs its section 4 caption. A video, a release upload and the section 3 article are also still recommended.
 
 ---
 
@@ -191,4 +191,4 @@ The profile wears a full-width theme built after the kit's 16:9 hero cover (`bra
 document.querySelectorAll('style').forEach(e => e.textContent.length > 50000 && e.remove()); const s = document.createElement('style'); s.textContent = decodeURIComponent(location.hash.slice(13)); document.head.append(s); history.replaceState(null, '', location.pathname);
 ```
 
-While the profile is in setup, ModDB shows only the header, the summary and the setup steps. The description, the screenshot strip and the two columns appear after **Go Live**. To check those before then, preview on any live mod page; the console line also removes that page's own theme.
+A profile in setup mode shows only the header, the summary and the setup steps; the description, the screenshot strip and the two columns appear after **Go Live**. To preview the theme on a page in that state, use any live mod page instead; the console line also removes that page's own theme.
