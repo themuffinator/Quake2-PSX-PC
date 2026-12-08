@@ -216,12 +216,177 @@ static void test_membership(void)
     free(sim);
 }
 
+/*
+ * Bolt sweep, rocket/grenade contact, PointHit splash and BFG beams all read
+ * the frame's actor list. In particular a creature-fired BFG in single-player
+ * must beam and hurt Player 0 (on the bump list) without beaming itself, and
+ * unlisted creatures must be untouched by sweeps, splash and BFG beams.
+ */
+static void test_projectiles_and_bfg(void)
+{
+    q2_sim *sim = (q2_sim *)calloc(1, sizeof(*sim));
+    q2_input input;
+    q2_fx_tables fxtab;
+    s32 start[3], aim[3];
+    s32 slot;
+    s32 hp_p0_before;
+
+    if (!sim) exit(2);
+    memset(&input, 0, sizeof(input));
+    setup(sim);
+
+    /* Minimal effect table so q2_fx_beam_timed records timed beams. */
+    memset(&fxtab, 0, sizeof(fxtab));
+    fxtab.loaded = true;
+    q2_fx_world_init(&sim->fx, &fxtab);
+    q2_sim_fx_timed_bind(sim);
+    sim->fx_ready = true;
+
+    /* Put creature 0 (listed shooter) and creature 1 (unlisted bystander)
+     * near player 0 at origin (0, -286, 0). */
+    g_body[0].pos[0] = 0; g_body[0].pos[1] = -286; g_body[0].pos[2] = 1200;
+    g_actor[0].origin[0] = 0; g_actor[0].origin[1] = -286; g_actor[0].origin[2] = 1200;
+    g_actor[0].health = 200; g_actor[0].takedamage = true;
+
+    g_body[1].pos[0] = 0; g_body[1].pos[1] = -286; g_body[1].pos[2] = 600;
+    g_actor[1].origin[0] = 0; g_actor[1].origin[1] = -286; g_actor[1].origin[2] = 600;
+    g_actor[1].health = 200; g_actor[1].takedamage = true;
+
+    /* Tick 1: player 0 appends itself; we append creature 0 ONLY (not 1). */
+    q2_sim_tick(sim, &input, 12);
+    q2_sim_bump_append(sim, 0, -1);
+    /* Tick 2: bump list now contains [P0 (-2), creature 0]. */
+    q2_sim_tick(sim, &input, 12);
+    CHECK(sim->body_count == 2 && sim->bodies[0].id == -2 && sim->bodies[1].id == 0);
+
+    /* Bolt fired from z=100 toward z=1000 passes right through unlisted
+     * creature 1 at z=600 without hitting it. */
+    start[0] = 0; start[1] = -286; start[2] = 100;
+    aim[0] = 0; aim[1] = 0; aim[2] = 4096;
+    slot = q2_sim_creature_launch(sim, &g_actor[0], Q2_FK_BOLT, start, aim, 20, 0, 0, 0);
+    CHECK(slot >= 0);
+    for (int t = 0; t < 10; t++) {
+        q2_sim_bump_append(sim, 0, -1);
+        q2_sim_tick(sim, &input, 12);
+    }
+    CHECK(g_actor[1].health == 200);
+
+    /* Creature 0 fires a BFG ball sideways at z=800 (within 3072 of P0,
+     * creature 0, and unlisted creature 1). P0 must take beam damage and get
+     * a tracked timed beam (target == -2); creature 0 (owner) and creature 1
+     * (unlisted) must take zero damage. */
+    hp_p0_before = sim->combat.inv.health;
+    start[0] = 500; start[1] = -286; start[2] = 800;
+    aim[0] = 64; aim[1] = 0; aim[2] = 0;
+    slot = q2_sim_creature_launch(sim, &g_actor[0], Q2_FK_BFG, start, aim, 200, 0, 0, 0);
+    CHECK(slot >= 0);
+    for (int t = 0; t < 5; t++) {
+        q2_sim_bump_append(sim, 0, -1);
+        q2_sim_tick(sim, &input, 12);
+    }
+    CHECK(sim->combat.inv.health < hp_p0_before);
+    CHECK(g_actor[0].health == 200);
+    CHECK(g_actor[1].health == 200);
+
+    /* Timed beam tracks P0 via target == -2 when P0 moves. */
+    {
+        bool found_p0_beam = false;
+        u32 bi;
+        for (bi = 0; bi < Q2_FX_TIMED_BEAMS_MAX; bi++) {
+            if (sim->fx.timed[bi].timer > 0 && sim->fx.timed[bi].target == -2) {
+                found_p0_beam = true;
+                sim->player[0].pos[0] = 321;
+                q2_fx_timed_tick(&sim->fx, 12);
+                CHECK(sim->fx.timed[bi].to[0] == 321);
+                break;
+            }
+        }
+        CHECK(found_p0_beam);
+    }
+
+    /* Listed creature 2 hit by rocket splash (PointHit), unlisted creature 1 untouched. */
+    g_body[2].pos[0] = 0; g_body[2].pos[1] = -286; g_body[2].pos[2] = 600;
+    g_actor[2].origin[0] = 0; g_actor[2].origin[1] = -286; g_actor[2].origin[2] = 600;
+    g_actor[2].health = 200; g_actor[2].takedamage = true;
+    q2_sim_bump_append(sim, 2, -1);
+    q2_sim_tick(sim, &input, 12);
+    start[0] = 0; start[1] = -286; start[2] = 400;
+    aim[0] = 0; aim[1] = 0; aim[2] = 512;
+    slot = q2_sim_creature_launch(sim, &g_actor[0], Q2_FK_ROCKET, start, aim, 100, 0, 0, 0);
+    CHECK(slot >= 0);
+    for (int t = 0; t < 4; t++) {
+        q2_sim_bump_append(sim, 2, -1);
+        q2_sim_tick(sim, &input, 12);
+    }
+    CHECK(g_actor[2].health < 200);
+    CHECK(g_actor[1].health == 200);
+
+    q2_sim_free(sim);
+    free(sim);
+}
+
+/* Pre-tick bump swap guard and multi-player / creature mover push & crush. */
+static void test_mover_push_and_swap(void)
+{
+    q2_sim *sim = (q2_sim *)calloc(1, sizeof(*sim));
+    q2_input input;
+    q2_sim_push_save saved;
+    s32 step[3] = { 40, 0, 0 };
+    s32 feet1[3] = { 1000, 0, 0 };
+    s16 hp0, hp1, hpc;
+
+    if (!sim) exit(2);
+    memset(&input, 0, sizeof(input));
+    setup(sim);
+
+    /* Add player 1. */
+    q2_sim_select_player(sim, 1);
+    q2_sim_spawn(sim, feet1, 0);
+    q2_sim_select_player(sim, 0);
+    q2_sim_player_loadout(sim, 1, &sim->combat.inv, sim->combat.weapon_id);
+
+    /* Append player 0 and player 1, swap BEFORE tick, confirm tick does not double-swap. */
+    q2_sim_bump_append(sim, -2, -1);
+    q2_sim_bump_append(sim, -3, -1);
+    q2_sim_bump_swap(sim);
+    CHECK(sim->bump_swapped);
+    CHECK(sim->body_count == 2 && sim->bodies[0].id == -2 && sim->bodies[1].id == -3);
+    q2_sim_tick(sim, &input, 12);
+    CHECK(!sim->bump_swapped);
+    CHECK(sim->body_count == 2);
+
+    /* Push player 1, verify position and body refresh, then restore. */
+    CHECK(q2_sim_mover_push_player(sim, 1, step, &saved));
+    CHECK(sim->player[1].pos[0] == 1040 && sim->bodies[1].pos[0] == 1040);
+    q2_sim_mover_restore_player(sim, 1, &saved);
+    CHECK(sim->player[1].pos[0] == 1000 && sim->bodies[1].pos[0] == 1000);
+
+    /* Crush player 0, player 1, and creature 0. */
+    hp0 = sim->combat.inv.health;
+    hp1 = sim->pcombat[1].inv.health;
+    g_actor[0].health = 100;
+    g_actor[0].takedamage = true;
+    hpc = g_actor[0].health;
+
+    q2_sim_mover_crush_player(sim, 0);
+    q2_sim_mover_crush_player(sim, 1);
+    q2_sim_mover_crush_actor(sim, &g_actor[0]);
+    CHECK(sim->combat.inv.health == hp0 - Q2_MOVER_CRUSH_DAMAGE);
+    CHECK(sim->pcombat[1].inv.health == hp1 - Q2_MOVER_CRUSH_DAMAGE);
+    CHECK(g_actor[0].health == hpc - Q2_MOVER_CRUSH_DAMAGE);
+
+    q2_sim_free(sim);
+    free(sim);
+}
+
 int main(void)
 {
     printf("actor list\n\n");
     test_frames();
     test_orders();
     test_membership();
+    test_projectiles_and_bfg();
+    test_mover_push_and_swap();
     printf("\n%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
 }

@@ -238,19 +238,35 @@ static void problem_checks(launcher *l)
 {
     char path[512];
     const char *tmp = SDL_getenv("TEMP");
-    src_entry *s;
 
     if (!tmp || !*tmp) tmp = SDL_getenv("TMPDIR");
     if (!tmp || !*tmp) tmp = ".";
     l->count = 0;
     snprintf(path, sizeof(path), "%s/q2psx_launcher_other_%u.iso", tmp, 7u);
     CHECK(write_other_psx_disc(path));
-    s = add_image(l, path);
-    CHECK(s && s->state == SRC_NOT_Q2);
-    l->sel = 0;
+    take_path(l, path);
+    CHECK(l->count == 1 && l->src[0].state == SRC_NOT_Q2);
+    /* Refreshing sources preserves an image added during this session. */
+    build_sources(l, path);
+    CHECK(find_src(l, path) >= 0);
+    l->sel = find_src(l, path);
     CHECK(!activate(l) && l->status_error);
     CHECK(strstr(l->status, "not a Quake II") != NULL);
+    forget(l);
+    CHECK(find_src(l, path) < 0);
     remove(path);
+
+    /* Navigating up from "./" or a drive root stays valid without crashing. */
+    copy_str(l->directory, sizeof(l->directory), "./");
+    browser_parent(l);
+    CHECK(l->directory[0] == '\0');
+#ifdef _WIN32
+    copy_str(l->directory, sizeof(l->directory), "C:/");
+    browser_parent(l);
+    CHECK(l->directory[0] == '\0' && l->file_count > 0);
+    if (l->file_sel >= 0 && l->file_sel < l->file_count)
+        CHECK(!SDL_strcasecmp(l->files[l->file_sel].name, "C:/"));
+#endif
 
     snprintf(path, sizeof(path), "%s/q2psx_launcher_notrack_%u.cue", tmp, 7u);
     {

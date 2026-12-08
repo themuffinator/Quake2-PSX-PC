@@ -121,9 +121,25 @@ int main(void)
     }
     /* Exercise the actual window blit/swap on the hidden window as well. */
     CHECK(q2_gl_present(gpu,64,64,0,0));
+    CHECK(!q2_gl_present(gpu,0,64,0,0));
+    CHECK(!q2_gl_present(gpu,64,0,0,0));
+    {
+        q2_crt bad_cpu = cpu;
+        bad_cpu.width = 0;
+        CHECK(!q2_gl_upload(gpu, &bad_cpu));
+    }
+    /* Same-size upload takes the TexSubImage2D path and preserves pixels. */
+    CHECK(q2_gl_upload(gpu, &cpu));
+    CHECK(q2_gl_present(gpu, 64, 64, 0, 0));
     q2_gl_destroy(gpu);
     gpu = q2_gl_create_hidden(); CHECK(gpu != NULL);
-    if (gpu) { compare(gpu,&cpu,&fb,640,480,true); q2_gl_destroy(gpu); }
+    if (gpu) {
+        u8 dummy[4];
+        CHECK(!q2_gl_read(gpu, dummy)); /* before any render/upload, size is 0x0 */
+        CHECK(!q2_gl_present(gpu, 64, 64, 0, 0));
+        compare(gpu,&cpu,&fb,640,480,true);
+        q2_gl_destroy(gpu);
+    }
     q2_crt_free(&cpu); psx_fb_free(&fb);
     printf("GPU CRT: %d failures\n",failures);
     return failures ? 1 : 0;

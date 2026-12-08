@@ -2281,28 +2281,96 @@ static void client_obj_slots_assign(client *c);
  */
 typedef struct client_mover_ctx { client *c; } client_mover_ctx;
 
-/* The player's box, in the frame the mover boxes are in. */
-static void client_player_box(const client *c, s32 lo[3], s32 hi[3])
+/*
+ * CheckSolidBoxOkToMove (0x80051B78..0x80051E98): walk every part of mover
+ * `index` against the frame's actor list (`sim->bodies`, 0x800B2B90..0x800B2B98)
+ * covering all split-screen players and creatures. Every overlapping non-rider
+ * is pushed by `step` (with -20 Y lift on grounded horizontal moves,
+ * 0x80051CB0..0x80051CE8) while saving its pre-move state on a rollback stack.
+ * If any push fails, all pushed bodies are restored in reverse order and every
+ * body that could not be carried takes 30 points of MOD_CRUSH damage
+ * (0x80051E74).
+ */
+typedef struct client_push_rec {
+    s32              id;            /* <= -2 player slot, >= 0 creature index */
+    q2_sim_push_save save;
+    s32              cre_target[3];
+    bool             crushed;
+} client_push_rec;
+
+static bool client_mover_push_creature(client *c, u32 cid, const s32 step[3],
+                                       q2_sim_push_save *saved,
+                                       s32 saved_target[3])
 {
-    s32 o[3];
+    q2_monster *m = &c->creatures.set.monsters[cid];
+    s16 delta[3];
+    s32 old_pos[3];
+    s32 old_node;
+    int k;
 
-    o[0] = c->sim[0].player[0].pos[0];
-    o[1] = q2_sim_origin_y(c->sim[0].player[0].pos[1]);
-    o[2] = c->sim[0].player[0].pos[2];
+    if (!m->motion.ready)
+        q2_cre_motion_init(m);
+    for (k = 0; k < 3; k++) {
+        delta[k] = (s16)step[k];
+        old_pos[k] = m->motion.ent.pos[k];
+        if (saved)
+            saved->pos[k] = old_pos[k];
+        if (saved_target)
+            saved_target[k] = m->motion.target[k];
+    }
+    old_node = m->motion.ent.node;
+    if (saved)
+        saved->node = old_node;
 
-    lo[0] = o[0] - Q2_CONTENTS_HALF_XZ;
-    lo[1] = o[1] - Q2_CONTENTS_HALF_Y;
-    lo[2] = o[2] - Q2_CONTENTS_HALF_XZ;
-    hi[0] = o[0] + Q2_CONTENTS_HALF_XZ;
-    hi[1] = o[1] + Q2_CONTENTS_HALF_Y;
-    hi[2] = o[2] + Q2_CONTENTS_HALF_XZ;
+    if (!c->sim[0].coll_ready) {
+        for (k = 0; k < 3; k++)
+            m->motion.ent.pos[k] += delta[k];
+    } else if (!q2_move_checked(&c->sim[0].coll, &m->motion.ent, delta, 0,
+                                false, false, NULL, NULL, NULL)) {
+        for (k = 0; k < 3; k++)
+            m->motion.ent.pos[k] = old_pos[k];
+        m->motion.ent.node = old_node;
+        return false;
+    }
+
+    for (k = 0; k < 3; k++) {
+        s32 moved = m->motion.ent.pos[k] - old_pos[k];
+        m->pos[k] = m->motion.ent.pos[k];
+        m->motion.target[k] += moved;
+    }
+    if (c->cre_actor)
+        memcpy(c->cre_actor[cid].origin, m->motion.ent.pos,
+               sizeof(c->cre_actor[cid].origin));
+    if (c->cre_body) {
+        memcpy(c->cre_body[cid].pos, m->motion.ent.pos,
+               sizeof(c->cre_body[cid].pos));
+        q2_sim_body_refresh(&c->sim[0], &c->cre_body[cid]);
+    }
+    return true;
 }
 
-/*
- * Does any part of mover `index`, swept by `step` along its own axis, overlap
- * the player? The SWEPT box, not the current one — a door moving faster than
- * the player is wide would otherwise step straight over them.
- */
+static void client_mover_restore_creature(client *c, u32 cid,
+                                          const q2_sim_push_save *saved,
+                                          const s32 saved_target[3])
+{
+    q2_monster *m = &c->creatures.set.monsters[cid];
+    int k;
+
+    for (k = 0; k < 3; k++) {
+        m->motion.ent.pos[k] = saved->pos[k];
+        m->pos[k]            = saved->pos[k];
+        m->motion.target[k]  = saved_target[k];
+    }
+    m->motion.ent.node = saved->node;
+    if (c->cre_actor)
+        memcpy(c->cre_actor[cid].origin, saved->pos,
+               sizeof(c->cre_actor[cid].origin));
+    if (c->cre_body) {
+        memcpy(c->cre_body[cid].pos, saved->pos, sizeof(c->cre_body[cid].pos));
+        q2_sim_body_refresh(&c->sim[0], &c->cre_body[cid]);
+    }
+}
+
 /*
  * The world-space centre of a Scene node, which is where a sound belonging to
  * that node comes from. A node's bounding box is already in world space
@@ -2341,33 +2409,28 @@ static bool client_mover_blocked(u32 index, const s32 step[3], void *user)
 {
     client_mover_ctx *ctx = (client_mover_ctx *)user;
     client *c = ctx->c;
-    s32 plo[3], phi[3];
+    q2_sim *sim = &c->sim[0];
+    client_push_rec pushed[Q2_BUMP_LIST_MAX];
+    u32 pushed_count = 0;
+    bool blocked = false;
     u32 t;
 
     if (!c->movers_ready || index >= c->movers.count)
         return false;
     if (!c->movers.movers[index].blocks_player)
         return false;
-    if (!c->sim[0].mover_count)
+    if (!sim->mover_count || !sim->body_count || !sim->bodies)
         return false;
 
-    client_player_box(c, plo, phi);
-
-    for (t = 0; t < c->sim[0].mover_count; t++) {
-        const q2_move_target *mt = &c->sim[0].volumes[t];
+    for (t = 0; t < sim->mover_count; t++) {
+        const q2_move_target *mt = &sim->volumes[t];
         s32 lo[3], hi[3];
+        u32 bi;
         int k;
 
         if (!mt->active || mt->id != (s32)index)
             continue;
 
-        /*
-         * The box the mover is about to sweep through, grown along EVERY axis
-         * it is moving on. A door or a lift fills one component of `step` and
-         * this is the axis-aligned grow it always was; a train (mover.h) fills
-         * three, and taking only one of them tested a corridor the platform
-         * never travels down.
-         */
         for (k = 0; k < 3; k++) {
             lo[k] = mt->min[k];
             hi[k] = mt->max[k];
@@ -2375,54 +2438,119 @@ static bool client_mover_blocked(u32 index, const s32 step[3], void *user)
             else             lo[k] += step[k];
         }
 
-        if (!q2_move_box_overlap(plo, phi, lo, hi))
-            continue;
+        for (bi = 0; bi < sim->body_count; bi++) {
+            const q2_move_body *b = &sim->bodies[bi];
+            const q2_bump_ref  *r = &sim->bump_read[bi];
+            s32 blo[3], bhi[3], push_step[3];
+            u32 ent_flags = 0;
+            u32 pi;
+            int rec_idx = -1;
+            q2_sim_push_save cur_save;
+            s32 cur_target[3] = {0, 0, 0};
+            bool ok;
 
-        /*
-         * A RIDER IS NOT AN OBSTRUCTION, and this is what broke the lifts.
-         *
-         * The test above is "does the player's box overlap the box this mover
-         * is about to sweep into", and a player STANDING ON a lift overlaps it
-         * by definition — the swept box grows along the axis it is travelling
-         * and the rider is sitting on that face. So every vertical mover with
-         * somebody on it reported blocked on its first step, went to
-         * Q2_MV_BLOCKED, and never moved: the start sound played and the
-         * platform stayed where it was.
-         *
-         * That surfaced when the invented `Q2_MV_BLK_IGNORE_OPENING` came off
-         * the CALL primitives. The flag was wrong — only MOVER_A has it — but
-         * it had been hiding this, because ignoring obstruction entirely also
-         * ignores the rider.
-         *
-         * The distinction the console gets from carrying the entity, this gets
-         * geometrically: +Y is down, so the player's FEET are `phi[1]` and the
-         * mover's TOP face is `mt->min[1]`. Feet at or above that face, within a
-         * step, means the player is standing ON the mover and is carried by it.
-         * Anything else — beside it, under it, embedded in it — still blocks.
-         */
-        if (phi[1] <= mt->min[1] + Q2_STEP_HEIGHT)
-            continue;
+            if (!b->listed ||
+                (r->slot >= 0 && q2_obj_slot_serial(r->slot) != r->serial))
+                continue;
 
-        /*
-         * 0x800519B0 does not simply reject the step. It first sends every
-         * overlap through 0x80046234 by the mover's complete three-vector.
-         * The push either frees the volume (so it can commit this tick) or is
-         * rolled back; only the latter reaches 0x80051E74's 30-point
-         * MOD_CRUSH T_Damage.  Returning "blocked" without this attempt made
-         * every pusher a static stop and discarded the generic crush arm.
-         */
-        if (q2_sim_mover_push(&c->sim[0], step)) {
-            /* A multi-part door can meet the player again on its next part;
-             * test the carried origin, not the box from before the push. */
-            client_player_box(c, plo, phi);
-            continue;
+            if (b->id <= -2) {
+                int slot = (int)(-b->id - 2);
+                if (slot >= Q2_SIM_MAX_PLAYERS ||
+                    (slot > 0 && slot >= sim->player_count))
+                    continue;
+                ent_flags = sim->player[slot].ent.flags;
+            } else if (b->id >= 0 && c->creatures_ready &&
+                       (u32)b->id < c->creatures.set.count) {
+                const q2_monster *m = &c->creatures.set.monsters[b->id];
+                if (!m->in_use)
+                    continue;
+                ent_flags = m->motion.ready ? m->motion.ent.flags : 0u;
+            } else {
+                continue;
+            }
+
+            /* 0x80051BB8..0x80051BD4: skip bodies riding this mover. */
+            if ((ent_flags & Q2_ENT_ON_ENTITY) &&
+                (((ent_flags >> Q2_ENT_STANDON_SHIFT) & 0x3Fu) ==
+                 (index & 0x3Fu)))
+                continue;
+
+            for (k = 0; k < 3; k++) {
+                blo[k] = b->pos[k] + b->mins[k];
+                bhi[k] = b->pos[k] + b->maxs[k];
+            }
+
+            if (!q2_move_box_overlap(blo, bhi, lo, hi))
+                continue;
+
+            /* Geometric rider guard: feet at or above the mover's top face
+             * within a step height means standing on the mover. */
+            if (bhi[1] <= mt->min[1] + Q2_STEP_HEIGHT)
+                continue;
+
+            /* 0x80051CB0..0x80051CE8: grounded horizontal push lifts Y by -20
+             * so the plain collision check clears the floor plane. */
+            push_step[0] = step[0];
+            push_step[1] = step[1];
+            push_step[2] = step[2];
+            if ((ent_flags & Q2_ENT_GROUNDED_MASK) &&
+                (push_step[0] != 0 || push_step[2] != 0))
+                push_step[1] -= 20;
+
+            /* 0x80051CF0..0x80051D64: record original pre-mover state once. */
+            for (pi = pushed_count; pi > 0; pi--) {
+                if (pushed[pi - 1].id == b->id) {
+                    rec_idx = (int)(pi - 1);
+                    break;
+                }
+            }
+
+            if (b->id <= -2) {
+                int slot = (int)(-b->id - 2);
+                ok = q2_sim_mover_push_player(sim, slot, push_step, &cur_save);
+            } else {
+                ok = client_mover_push_creature(c, (u32)b->id, push_step,
+                                                &cur_save, cur_target);
+            }
+
+            if (rec_idx < 0 && pushed_count < Q2_BUMP_LIST_MAX) {
+                rec_idx = (int)pushed_count++;
+                pushed[rec_idx].id      = b->id;
+                pushed[rec_idx].save    = cur_save;
+                pushed[rec_idx].crushed = false;
+                for (k = 0; k < 3; k++)
+                    pushed[rec_idx].cre_target[k] = cur_target[k];
+            }
+
+            if (!ok) {
+                if (rec_idx >= 0)
+                    pushed[rec_idx].crushed = true;
+                blocked = true;
+            }
         }
-
-        q2_sim_mover_crush(&c->sim[0]);
-        return true;
     }
 
-    return false;
+    if (!blocked)
+        return false;
+
+    /* 0x80051E14..0x80051E94: roll back every pushed body in reverse order,
+     * dealing 30 points of MOD_CRUSH damage to every body that could not move. */
+    while (pushed_count > 0) {
+        const client_push_rec *rec = &pushed[--pushed_count];
+        if (rec->id <= -2) {
+            int slot = (int)(-rec->id - 2);
+            q2_sim_mover_restore_player(sim, slot, &rec->save);
+            if (rec->crushed)
+                q2_sim_mover_crush_player(sim, slot);
+        } else if (rec->id >= 0 && c->creatures_ready &&
+                   (u32)rec->id < c->creatures.set.count) {
+            client_mover_restore_creature(c, (u32)rec->id, &rec->save,
+                                          rec->cre_target);
+            if (rec->crushed && c->cre_actor)
+                q2_sim_mover_crush_actor(sim, &c->cre_actor[rec->id]);
+        }
+    }
+    return true;
 }
 
 static bool client_play_sound(client *c, const char *want);
@@ -2680,6 +2808,7 @@ static void client_free_creatures(client *c)
     if (c->creatures_ready) {
         q2_sim_set_targets(&c->sim[0], NULL, 0);
         q2_sim_set_bodies(&c->sim[0], NULL, 0);
+        q2_sim_set_body_actors(&c->sim[0], NULL, 0);
         q2_ai_world_bind_bodies(&c->ai_world, NULL, NULL, 0);
         q2_creature_world_free(&c->creatures);
         c->creatures_ready = false;
@@ -11019,8 +11148,9 @@ static bool client_load_zone(client *c, const char *map, int index)
          * the script had changed comes back as the script left it rather than
          * rebuilt at rest. Without it the carry alone would be worse than no
          * carry: the record stays spent and its door stays shut for good.
-         * 0x80079128 runs it only outside deathmatch (`bne` on 0x800AEBCC),
-         * after the zone load (0x80079114) and before the player moves.
+         * 0x80079128 runs it only outside multiplayer (`bne` on
+         * LevelIsMultiPlayer 0x800AEBCC), after the zone load (0x80079114)
+         * and before the player moves.
          *
          * THEN THE SEVEN PASSES, 0x800296D4..0x8002974C: each stores 30000 in
          * the dt global 0x800B2DB4 and calls the think at +44 of each of the
@@ -12589,6 +12719,7 @@ static void client_advance_view_weapon(client *c, bool attack, s32 ticks)
     if (c->vm_ready) {
         bool swapped;
         bool hg_throw_sound = false;
+        bool bfg_launch_sound = false;
 
         /* PrimaryQuakePlayer acquired and eased this on the logic tick. */
         q2_vw_set_aim_assist(&c->vw[pi], c->sim[0].player[pi].aim_assist);
@@ -12698,6 +12829,19 @@ static void client_advance_view_weapon(client *c, bool attack, s32 ticks)
                              state == Q2_HAND_GRENADE_EXPIRED;
         }
 
+        /* PrimaryBFG state 1 watches viewmodel->frame == 6 (0x8004B358),
+         * transitions to state 2, and launches on the next tick — either in
+         * proj_think during the slot walk or here when driven standalone. */
+        if (c->vw[pi].weapon == Q2_WID_BFG ||
+            q2_projectile_bfg_pending_index(&c->sim[0].combat.projectiles, pi) >= 0) {
+            q2_bfg_update bfg_state = q2_sim_bfg_update(
+                &c->sim[0], c->vw[pi].frame, c->vw[pi].state == Q2_VM_FIRE);
+            if (bfg_state == Q2_BFG_LAUNCHED)
+                bfg_launch_sound = true;
+        }
+        if (q2_sim_take_bfg_launch_sound(&c->sim[0], pi))
+            bfg_launch_sound = true;
+
         {
             s16 snd;
 
@@ -12723,6 +12867,17 @@ static void client_advance_view_weapon(client *c, bool attack, s32 ticks)
                 if (name[0])
                     client_play_player_sound(c, name,
                         client_request_for_sound(name, c), pi);
+            }
+
+            if (bfg_launch_sound) {
+                const q2_weapon_tables *wt = q2_weapon_tables_builtin();
+                const char *name = wt->sound[Q2_WSND_BFG];
+
+                if (name[0]) {
+                    c->weapon_sounds++;
+                    client_play_player_sound(c, name,
+                        client_request_for_sound(name, c), pi);
+                }
             }
 
             /*
@@ -12839,6 +12994,44 @@ static void client_advance_view_weapon(client *c, bool attack, s32 ticks)
  * one at the rising door at record frame 221, a frame after the console's
  * went under it.
  */
+static void client_publish_creatures(client *c)
+{
+    if (c->creatures_ready && c->cre_actor) {
+        u32 i;
+        for (i = 0; i < c->creatures.set.count; i++) {
+            const q2_monster *m = &c->creatures.set.monsters[i];
+            q2_actor_from_monster(&c->cre_actor[i], m);
+            if (!m->in_use)
+                memset(c->cre_actor[i].effect, 0,
+                       sizeof(c->cre_actor[i].effect));
+            {
+                q2_move_body *b = &c->cre_body[i];
+                int k;
+
+                memset(b, 0, sizeof(*b));
+                for (k = 0; k < 3; k++) {
+                    b->pos[k]  = q2_cre_origin(m)[k];
+                    b->mins[k] = m->mins[k];
+                    b->maxs[k] = m->maxs[k];
+                }
+                b->radius       = Q2_ACTOR_BODY_RADIUS;
+                b->sweep_radius = c->cre_actor[i].radius;
+                b->height       = c->cre_actor[i].height;
+                b->id     = (s32)i;
+                b->solid  = m->in_use && !(m->motion.flags & 0x8000u);
+                b->listed = m->in_use && !m->dissolve_arm;
+            }
+        }
+        q2_sim_set_bodies(&c->sim[0], c->cre_body, c->creatures.set.count);
+        q2_sim_set_body_actors(&c->sim[0], c->cre_target,
+                               c->creatures.set.count);
+    } else {
+        static q2_actor *const no_actors[1] = { NULL };
+
+        q2_sim_set_body_actors(&c->sim[0], no_actors, 0);
+    }
+}
+
 static void client_items_tick(client *c, s32 ticks)
 {
     if (ticks < 1) ticks = 1;
@@ -13167,6 +13360,10 @@ static void client_input_simulated(client *c, float dt)
          * 392 on BASE3's attract run), so their thinks read a stale
          * framenum and a noise outlived FindTarget's window (469). */
         client_ai_clock(c, step);
+        /* InitialiseBumpListFrame (0x8005525C, ChrisInitEveryFrame 0x800704D8)
+         * swaps the actor list before moving solid boxes test against it. */
+        client_publish_creatures(c);
+        q2_sim_bump_swap(&c->sim[0]);
         client_items_tick(c, step);
         client_cre_activity(c);
         client_flush_batches(c);
@@ -13441,92 +13638,10 @@ static void client_input_simulated(client *c, float dt)
 
     /*
      * The creatures, published to combat as actors before the tick that may
-     * shoot one, and read back after it.
-     *
-     * They are two structures because they are two things: `q2_monster` is what
-     * the AI drives and `q2_actor` is what the damage function at 0x80057D54
-     * operates on, and combat.h supplies the pair of converters precisely so
-     * neither has to know about the other. Syncing on both sides of the tick is
-     * what makes a monster that has walked somewhere shootable where it now is,
-     * and a monster that has been shot notice.
+     * shoot one, and read back after it. Re-published here after batch spawns
+     * and mover ticks so combat and separation see current origins and health.
      */
-    if (c->creatures_ready && c->cre_actor) {
-        u32 i;
-        for (i = 0; i < c->creatures.set.count; i++) {
-            const q2_monster *m = &c->creatures.set.monsters[i];
-            q2_actor_from_monster(&c->cre_actor[i], m);
-            /*
-             * A FREED body — gibbed, or dissolved by 0x8005B2A8's handler —
-             * has no think once 0x8006D280 has released it, so 0x8005B880
-             * never presents it again, and the pool clears the record on its
-             * next allocation (0x8006C18C, 768 bytes). The actor outlives the
-             * monster here, so its effect bytes are cleared instead: an armed
-             * effect[1] would otherwise raise its energy light where the body
-             * used to be.
-             */
-            if (!m->in_use)
-                memset(c->cre_actor[i].effect, 0,
-                       sizeof(c->cre_actor[i].effect));
-
-            /*
-             * AND THE SOLID, in the same pass and for the same reason: the
-             * separation the stepped mover runs (trace.h) has to be against
-             * where the creature IS this frame, not where it was when the zone
-             * loaded.
-             *
-             * `solid` is the console's own separation gate, bit 0x8000 at
-             * entity+0x10C (the creature's motion flags), which the tick
-             * keeps current. `listed` is the other question: whether the
-             * creature's handler put it on the frame's actor list, which a
-             * corpse's does every frame until its dissolve gate answers
-             * (0x8007F740) — so a corpse stops a walker's sweep and a round
-             * without being something the separation pass pushes against.
-             */
-            {
-                q2_move_body *b = &c->cre_body[i];
-                int k;
-
-                memset(b, 0, sizeof(*b));
-                for (k = 0; k < 3; k++) {
-                    b->pos[k]  = q2_cre_origin(m)[k];
-                    b->mins[k] = m->mins[k];
-                    b->maxs[k] = m->maxs[k];
-                }
-                b->radius = Q2_ACTOR_BODY_RADIUS;   /* +0x90, 286 (trace.h) */
-                /*
-                 * The SWEEP's own pair, entity+0x94 and +0x96, taken from the
-                 * actor rebuilt beside it exactly as 0x800544EC reads them,
-                 * and a corpse's are already the wider, shorter ones.
-                 *
-                 * NOT from the creature's hull, which is what this said. The
-                 * pair comes from the creature's MODEL now — GetCreHitSize's
-                 * `lhu +0x18`/`lhu +0x1A`, bound at zone load — and only falls
-                 * back to 286/600 for a creature whose model never resolved.
-                 * The hull is the same 286 cube for every creature in the game,
-                 * so while it was the source every creature was shot at as one
-                 * cylinder.
-                 */
-                b->sweep_radius = c->cre_actor[i].radius;
-                b->height       = c->cre_actor[i].height;
-                b->id     = (s32)i;
-                b->solid  = m->in_use && !(m->motion.flags & 0x8000u);
-                b->listed = m->in_use && !m->dissolve_arm;
-            }
-        }
-        q2_sim_set_bodies(&c->sim[0], c->cre_body, c->creatures.set.count);
-        /*
-         * And the actor behind each body, so the shots read the frame's actor
-         * list as the console's do (sim.h): the same handles, in the order the
-         * handlers appended them. With no creatures the list still holds the
-         * players, so an empty table is registered rather than none.
-         */
-        q2_sim_set_body_actors(&c->sim[0], c->cre_target,
-                               c->creatures.set.count);
-    } else {
-        static q2_actor *const no_actors[1] = { NULL };
-
-        q2_sim_set_body_actors(&c->sim[0], no_actors, 0);
-    }
+    client_publish_creatures(c);
 
     if (in.attack) c->player_attacks++;
 
@@ -13658,14 +13773,15 @@ static void client_input_simulated(client *c, float dt)
         client_targets_for(c, 0);
 
     /*
-     * AND THE SIM IS TOLD IT IS A DEATHMATCH, which nothing ever did.
+     * AND THE SIM IS TOLD IT IS MULTIPLAYER, which nothing ever did.
      *
-     * `q2_sim.multiplayer` is 0x800AEBCC, and it is read in five places — the
-     * -3072 impulse ceiling, the end-of-frame basis rebuild, and the three that
-     * derive `sim->ent_world.deathmatch` from it, which is in turn what gates
-     * doubled item amounts, weapons-stay and item respawn. `sync_rules` in
-     * simcombat.c now takes the combat half from the same flag, so the
-     * railgun's 150 and armour's 2048 bias hang off it too.
+     * `q2_sim.multiplayer` is LevelIsMultiPlayer (0x800AEBCC), and it is read
+     * in five places — the -3072 impulse ceiling, the end-of-frame basis
+     * rebuild, and the three that derive `sim->ent_world.deathmatch` from it,
+     * which is in turn what gates doubled item amounts, weapons-stay and item
+     * respawn. `sync_rules` in simcombat.c takes the combat half from the same
+     * flag (railgun's 150, killer byte, and the impulse ceiling; armour's
+     * rounding bias reads skill 0x800B334A instead).
      *
      * The only writer it had was the save loader. A match started from the menu
      * left it false, so every one of those rules ran in its single-player form
@@ -13912,6 +14028,7 @@ static void client_input_simulated(client *c, float dt)
                  * first grenade.
                  */
                 (void)q2_sim_hand_grenade_dead(&c->sim[0]);
+                (void)q2_sim_bfg_dead(&c->sim[0]);
                 c->hg_release_pending[pi] = false;
             }
             if (ticked && c->death[pi].stage == Q2_PDEATH_ALIVE &&

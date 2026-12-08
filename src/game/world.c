@@ -389,6 +389,8 @@ q2_result q2_world_move_zone(q2_world_zone *dst, q2_world_zone *src)
     dst->movers            = copy.movers;
     dst->node_hidden       = copy.node_hidden;
     dst->node_hidden_count = copy.node_hidden_count;
+    dst->node_closed       = copy.node_closed;
+    dst->node_closed_count = copy.node_closed_count;
     dst->sort              = copy.sort;
     dst->sort_offset       = copy.sort_offset;
     dst->sort_area         = copy.sort_area;
@@ -516,7 +518,9 @@ void q2_world_packet_reset(q2_world_render *r, int packets)
     r->packet_capacity=(u16)((packets+31)/32);
     r->packet_used=r->packet_pending_count=r->packet_dirs_used=0;
     r->packet_quota=r->packet_remaining=255;
+    r->has_touched_node=false;
     memset(r->packet_slot,0,sizeof(r->packet_slot));
+    memset(r->packet_tpage,0,sizeof(r->packet_tpage));
     for (i=0;i<r->packet_capacity;++i) r->packet_free[i]=(u16)i;
     for (i=0;i<Q2_WORLD_PACKET_DIRS;++i) r->packet_dir_free[i]=(u8)i;
 }
@@ -531,11 +535,13 @@ u16 q2_world_packet_request(q2_world_render *r, u32 node, unsigned polygons)
     unsigned i, blocks;
     q2_world_packet_slot *slot;
     if (!r) return 0;
-    for (i=0;i<Q2_WORLD_PACKET_DIRS;++i) {
-        slot=&r->packet_slot[i];
-        if (slot->allocated && slot->node==node && slot->view==r->subdiv_view) {
-            q2_world_subdiv_touch_node(r,node);
-            return (u16)(i+1);
+    if (r->packet_dirs_used) {
+        for (i=0;i<Q2_WORLD_PACKET_DIRS;++i) {
+            slot=&r->packet_slot[i];
+            if (slot->allocated && slot->node==node && slot->view==r->subdiv_view) {
+                q2_world_subdiv_touch_node(r,node);
+                return (u16)(i+1);
+            }
         }
     }
     /* 0x80067804 / 67B9C, then 68044: a failed construction restores its
@@ -550,6 +556,7 @@ u16 q2_world_packet_request(q2_world_render *r, u32 node, unsigned polygons)
     slot->node=node;
     slot->view=r->subdiv_view;
     slot->blocks=(u8)blocks;
+    slot->node_seen=true;
     for (i=0;i<blocks;++i) slot->block[i]=r->packet_free[r->packet_used++];
     --r->packet_remaining;
     q2_world_subdiv_touch_node(r,node);
@@ -566,6 +573,7 @@ void q2_world_subdiv_reset(q2_world_render *r, int capacity)
     r->subdiv_capacity=(u16)capacity;
     r->subdiv_used=r->subdiv_pending_count=0;
     r->subdiv_view=0;
+    r->has_touched_node=false;
     memset(r->subdiv_slot,0,sizeof(r->subdiv_slot));
     for (i=0;i<capacity;++i) r->subdiv_free[i]=(u16)i;
     r->pressure=capacity?Q2_SURF_POOL_FREE:Q2_SURF_POOL_FULL;
@@ -627,14 +635,21 @@ void q2_world_subdiv_touch_node(q2_world_render *r, u32 node)
 {
     unsigned i;
     if (!r) return;
+    if (r->has_touched_node && r->last_touched_node==node) return;
+    r->last_touched_node=node;
+    r->has_touched_node=true;
     /* node+10 is a FRAME stamp (0x80067A44 / 0x80067D14), shared by all
      * viewports, unlike the four node+4 packet-directory handles. */
-    for (i=0;i<r->subdiv_capacity;++i)
-        if (r->subdiv_slot[i].allocated && r->subdiv_slot[i].node==node)
-            r->subdiv_slot[i].node_seen=true;
-    for (i=0;i<Q2_WORLD_PACKET_DIRS;++i)
-        if (r->packet_slot[i].allocated && r->packet_slot[i].node==node)
-            r->packet_slot[i].node_seen=true;
+    if (r->subdiv_used) {
+        for (i=0;i<r->subdiv_capacity;++i)
+            if (r->subdiv_slot[i].allocated && r->subdiv_slot[i].node==node)
+                r->subdiv_slot[i].node_seen=true;
+    }
+    if (r->packet_dirs_used) {
+        for (i=0;i<Q2_WORLD_PACKET_DIRS;++i)
+            if (r->packet_slot[i].allocated && r->packet_slot[i].node==node)
+                r->packet_slot[i].node_seen=true;
+    }
 }
 
 void q2_world_render_end_view(q2_world_render *r)
@@ -675,8 +690,10 @@ void q2_world_render_end_view(q2_world_render *r)
         for (j=0;j<slot->blocks;++j)
             r->packet_pending[r->packet_pending_count++]=slot->block[j];
         memset(slot,0,sizeof(*slot));
+        memset(r->packet_tpage[next],0,sizeof(r->packet_tpage[next]));
         r->packet_dir_free[--r->packet_dirs_used]=(u8)next;
     }
+    r->has_touched_node=false;
 }
 
 void q2_world_render_end_frame(q2_world_render *r)
@@ -711,6 +728,7 @@ void q2_world_render_end_frame(q2_world_render *r)
         r->packet_free[--r->packet_used]=r->packet_pending[i];
     r->packet_pending_count=0;
     for (i=0;i<Q2_WORLD_PACKET_DIRS;++i) r->packet_slot[i].node_seen=false;
+    r->has_touched_node=false;
 }
 
 q2_subdiv_result q2_world_subdiv_request(q2_world_render *r,const u8 *poly,
@@ -720,9 +738,11 @@ q2_subdiv_result q2_world_subdiv_request(q2_world_render *r,const u8 *poly,
     s32 sum=(s32)depth[1]+depth[3];
     unsigned free_count=r->subdiv_capacity-r->subdiv_used;
     bool near_eye=depth[0]==0||depth[1]==0||depth[2]==0||depth[3]==0;
-    for (i=0;i<r->subdiv_capacity;++i)
-        if (r->subdiv_slot[i].poly==poly && r->subdiv_slot[i].node==node &&
-            r->subdiv_slot[i].view==r->subdiv_view) { index=i;break; }
+    if (r->subdiv_used) {
+        for (i=0;i<r->subdiv_capacity;++i)
+            if (r->subdiv_slot[i].poly==poly && r->subdiv_slot[i].node==node &&
+                r->subdiv_slot[i].view==r->subdiv_view) { index=i;break; }
+    }
     q2_world_subdiv_touch_node(r,node);
     if (r->subdiv_threshold<=0 || !q2_surf_should_subdivide(variant,clut,sum,
             r->subdiv_threshold,Q2_SURF_POOL_FREE)) {
@@ -1275,12 +1295,26 @@ u32 q2_world_build_ot(const q2_world_zone *z,
         }
     }
 
+    /* Hoist dynamic-light ramp setup out of the node loop: the ramps depend
+     * only on the frame's dynamic light list, not on individual nodes. */
+    q2_light_ramp frame_mob[Q2_DYNLIGHT_MAX];
+    u32 frame_mob_count = 0;
+    if (z->lights && z->lights->dynamic_world_count) {
+        u32 li;
+        frame_mob_count = z->lights->dynamic_world_count;
+        if (frame_mob_count > Q2_DYNLIGHT_MAX)
+            frame_mob_count = Q2_DYNLIGHT_MAX;
+        for (li = 0; li < frame_mob_count; li++)
+            q2_light_ramp_begin(&frame_mob[li], &z->lights->dynamic_world[li]);
+    }
+
     for (;;) {
         q2_scene_node node;
         q2_mapmod_rec rec;
         const q2_point_group *grp;
         q2_surf_variant variant;
         q2_world_packet_slot *parent=NULL;
+        u16 *parent_tpage=NULL;
         s16 spin_angles[3], spin_pivot[3];
         bool spin_active = false;
         s32 forced_bucket = -1;
@@ -1376,6 +1410,7 @@ u32 q2_world_build_ot(const q2_world_zone *z,
                 continue;
             }
             parent=&render->packet_slot[handle-1];
+            parent_tpage=render->packet_tpage[handle-1];
             if (!parent->prepared) {
                 /* 0x800682C8..68324 runs for EVERY face at construction, before
                  * culling. Later table promotions cannot rewrite an older
@@ -1384,7 +1419,7 @@ u32 q2_world_build_ot(const q2_world_zone *z,
                     q2_mapmod_poly material;
                     if (q2_mapmod_get_poly(&rec,p,&material)) {
                         u32 page=material.tpage&31u;
-                        parent->tpage[p]=q2_mapmod_clut_semi(material.clut)
+                        parent_tpage[p]=q2_mapmod_clut_semi(material.clut)
                             ? q2_tpage_world_semi(&render->tpage,page)
                             : q2_tpage_world_opaque(&render->tpage,page);
                     }
@@ -1611,20 +1646,17 @@ u32 q2_world_build_ot(const q2_world_zone *z,
          * against the door's authored position; `mover_shift` is deliberately
          * absent here and present in the draw translation above.
          */
-        if (z->lights && z->lights->dynamic_world_count) {
+        if (frame_mob_count) {
             u32 li;
 
-            for (li = 0; li < z->lights->dynamic_world_count &&
+            for (li = 0; li < frame_mob_count &&
                          mob_count < Q2_DYNLIGHT_MAX; li++) {
                 const q2_light *l = &z->lights->dynamic_world[li];
                 s32 lp[3];
-                q2_light_ramp r;
 
                 lp[0] = l->x;
                 lp[1] = l->y;
                 lp[2] = l->z;
-
-                q2_light_ramp_begin(&r, l);
 
                 /*
                  * `obj_flags` is the dword at object+0x0C, whose 0x00800000
@@ -1633,11 +1665,11 @@ u32 q2_world_build_ot(const q2_world_zone *z,
                  * so zero is passed: nothing opts out, which is what every
                  * static piece of level geometry does on the console too.
                  */
-                if (!q2_light_ramp_reaches(&r, lp, node.bbox_min,
+                if (!q2_light_ramp_reaches(&frame_mob[li], lp, node.bbox_min,
                                            node.bbox_max, 0))
                     continue;
 
-                mob[mob_count] = r;
+                mob[mob_count] = frame_mob[li];
                 mob_local[mob_count][0] = lp[0] - node.origin[0];
                 mob_local[mob_count][1] = lp[1] - node.origin[1];
                 mob_local[mob_count][2] = lp[2] - node.origin[2];
@@ -1669,81 +1701,69 @@ u32 q2_world_build_ot(const q2_world_zone *z,
                         bounds_min, bounds_max, cam->pos);
         }
 
-        for (p = 0; p < rec.num_polys; p++) {
-            q2_mapmod_poly poly;
-            q2_point pt[4];
-            psx_prim *prim;
-            bool ok = true;
-            int i;
+        {
+            gte_sxy v_sxy[256];
+            u16     v_sz[256];
+            u64     v_done[4] = { 0, 0, 0, 0 };
 
-            if (!q2_mapmod_get_poly(&rec, p, &poly)) {
-                if (stats) stats->quads_rejected_bad++;
-                continue;
-            }
+            for (p = 0; p < rec.num_polys; p++) {
+                q2_mapmod_poly poly;
+                q2_point pt[4];
+                psx_prim *prim;
+                bool ok = true;
+                int i;
 
-            for (i = 0; i < 4; i++) {
-                if (poly.vtx[i] >= grp->count ||
-                    !q2_points_get(&z->points, grp->first + poly.vtx[i], &pt[i])) {
-                    ok = false;
-                    break;
+                if (!q2_mapmod_get_poly(&rec, p, &poly)) {
+                    if (stats) stats->quads_rejected_bad++;
+                    continue;
                 }
-            }
-            if (!ok) {
-                if (stats) stats->quads_rejected_bad++;
-                continue;
-            }
 
-            /* Transform the quad as two GTE triangles: RTPT handles three
-             * vertices, so the fourth goes through on a second pass. */
-            gte->v[0].x = pt[0].x; gte->v[0].y = pt[0].y; gte->v[0].z = pt[0].z;
-            gte->v[1].x = pt[1].x; gte->v[1].y = pt[1].y; gte->v[1].z = pt[1].z;
-            gte->v[2].x = pt[2].x; gte->v[2].y = pt[2].y; gte->v[2].z = pt[2].z;
-            gte_rtpt(gte);
+                for (i = 0; i < 4; i++) {
+                    if (poly.vtx[i] >= grp->count ||
+                        !q2_points_get(&z->points, grp->first + poly.vtx[i], &pt[i])) {
+                        ok = false;
+                        break;
+                    }
+                }
+                if (!ok) {
+                    if (stats) stats->quads_rejected_bad++;
+                    continue;
+                }
 
-            {
-                world_quad q;
-                gte_sxy screen[4];
-                u16 depth[4];
+                {
+                    world_quad q;
+                    gte_sxy screen[4];
+                    u16 depth[4];
 
-                q.tpage = parent->tpage[p];
-                screen[0] = gte->sxy[0];
-                screen[1] = gte->sxy[1];
-                screen[2] = gte->sxy[2];
-                depth[0]  = gte->sz[1];
-                depth[1]  = gte->sz[2];
-                depth[2]  = gte->sz[3];
-
-                /*
-                 * NO BLANKET NEAR REJECTION — this is what was eating the
-                 * geometry at the edge of the viewport.
-                 *
-                 * Two `if (gte->flag & GTE_FLAG_DIV_OVERFLOW) continue;` blocks
-                 * used to sit here, one after the RTPT and one after the RTPS,
-                 * on the claim that "the original rejected these outright". The
-                 * divide overflows for any corner nearer than H/2 — 80 units at
-                 * the one-player viewport's projection distance of 160 — and
-                 * that is not "behind the camera", it is *close*. A wall or a
-                 * floor the player is standing next to has one corner inside 80
-                 * units and the WHOLE quad went, so 1898 of 7364 quads were
-                 * being dropped in an ordinary standing view.
-                 *
-                 * And near geometry projects to the frame's BORDER, which is why
-                 * the holes always appeared at the outskirts of the viewport
-                 * rather than in the middle of it.
-                 *
-                 * The original's near-plane treatment is not rejection, it is
-                 * SUBDIVISION (0x800AF7CC and 0x800AFA2C, and see the emit
-                 * below): a near quad is replaced by a 4x4 mesh whose pieces
-                 * each project sanely — and when the mesh is declined, the flat
-                 * quad is linked anyway at 0x800AF9BC. Only draw variant 1
-                 * rejects anything, and that test is its own, is address-backed,
-                 * and is still applied a few lines down.
-                 */
-                gte->v[0].x = pt[3].x; gte->v[0].y = pt[3].y; gte->v[0].z = pt[3].z;
-                gte_rtps(gte, false);
-
-                screen[3] = gte->sxy[2];
-                depth[3]  = gte->sz[3];
+                    q.tpage = parent_tpage[p];
+                    /* Transform each unique node vertex once through the GTE:
+                     * every polygon in this node shares the same GTE matrix,
+                     * translation and projection, and RTPS with last=false has
+                     * no cross-vertex dependence. */
+                    for (i = 0; i < 4; i++) {
+                        u32 vi = poly.vtx[i];
+                        if (vi < 256u) {
+                            u64 bit = 1ULL << (vi & 63u);
+                            if (!(v_done[vi >> 6] & bit)) {
+                                gte->v[0].x = pt[i].x;
+                                gte->v[0].y = pt[i].y;
+                                gte->v[0].z = pt[i].z;
+                                gte_rtps(gte, false);
+                                v_sxy[vi] = gte->sxy[2];
+                                v_sz[vi]  = gte->sz[3];
+                                v_done[vi >> 6] |= bit;
+                            }
+                            screen[i] = v_sxy[vi];
+                            depth[i]  = v_sz[vi];
+                        } else {
+                            gte->v[0].x = pt[i].x;
+                            gte->v[0].y = pt[i].y;
+                            gte->v[0].z = pt[i].z;
+                            gte_rtps(gte, false);
+                            screen[i] = gte->sxy[2];
+                            depth[i]  = gte->sz[3];
+                        }
+                    }
 
                 /*
                  * AND THAT IS THE WHOLE OF THE NEAR-PLANE STORY. Nothing is
@@ -1991,6 +2011,7 @@ u32 q2_world_build_ot(const q2_world_zone *z,
                                  batch, stats);
                 if (prim)
                     emitted++;
+                }
             }
         }
     }

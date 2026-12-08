@@ -183,51 +183,89 @@ q2_result q2_crt_render(q2_crt *crt, const psx_framebuffer *src, int w, int h)
     }
     /* Horizontal beam and first half of the wider optical spread. Clamped
      * taps preserve constant colours, including the outermost source rows. */
-    for (y = 0; y < d->sh; y++) for (x = 0; x < d->sw; x++) {
-        int at = (y+1) * stride + x+1;
-        for (c = 0; c < 3; c++) {
-            float sum = 0;
-            for (k = -2; k <= 2; k++)
-                sum += kernel[k+2] * d->linear[(y+1)*stride +
-                         clampi(x+k, d->sw-1)+1].c[c];
-            d->blur[at].c[c] = sum;
-            d->beam[at].c[c] = 0.76f * d->linear[at].c[c] +
-                0.12f * (d->linear[(y+1)*stride+clampi(x-1,d->sw-1)+1].c[c] +
-                         d->linear[(y+1)*stride+clampi(x+1,d->sw-1)+1].c[c]);
+    for (y = 0; y < d->sh; y++) {
+        const crt_colour *row = &d->linear[(size_t)(y + 1) * stride + 1];
+        crt_colour *brow = &d->blur[(size_t)(y + 1) * stride + 1];
+        crt_colour *hrow = &d->beam[(size_t)(y + 1) * stride + 1];
+        for (x = 0; x < d->sw; x++) {
+            if (x >= 2 && x + 2 < d->sw) {
+                for (c = 0; c < 3; c++) {
+                    brow[x].c[c] = kernel[0] * row[x - 2].c[c] +
+                                   kernel[1] * row[x - 1].c[c] +
+                                   kernel[2] * row[x].c[c] +
+                                   kernel[3] * row[x + 1].c[c] +
+                                   kernel[4] * row[x + 2].c[c];
+                    hrow[x].c[c] = 0.76f * row[x].c[c] +
+                                   0.12f * (row[x - 1].c[c] + row[x + 1].c[c]);
+                }
+            } else {
+                for (c = 0; c < 3; c++) {
+                    float sum = 0;
+                    for (k = -2; k <= 2; k++)
+                        sum += kernel[k + 2] * row[clampi(x + k, d->sw - 1)].c[c];
+                    brow[x].c[c] = sum;
+                    hrow[x].c[c] = 0.76f * row[x].c[c] +
+                        0.12f * (row[clampi(x - 1, d->sw - 1)].c[c] +
+                                 row[clampi(x + 1, d->sw - 1)].c[c]);
+                }
+            }
         }
     }
-    for (y = 0; y < d->sh; y++) for (x = 0; x < d->sw; x++) {
-        int at = (y+1)*stride+x+1;
-        for (c = 0; c < 3; c++) {
-            float glow = 0;
-            for (k = -2; k <= 2; k++)
-                glow += kernel[k+2] * d->blur[(clampi(y+k,d->sh-1)+1)*stride+x+1].c[c];
-            d->linear[at].c[c] = 0.94f*d->beam[at].c[c] + 0.06f*glow;
+    for (y = 0; y < d->sh; y++) {
+        int r0 = (clampi(y - 2, d->sh - 1) + 1) * stride + 1;
+        int r1 = (clampi(y - 1, d->sh - 1) + 1) * stride + 1;
+        int r2 = (y + 1) * stride + 1;
+        int r3 = (clampi(y + 1, d->sh - 1) + 1) * stride + 1;
+        int r4 = (clampi(y + 2, d->sh - 1) + 1) * stride + 1;
+        const crt_colour *b0 = &d->blur[r0], *b1 = &d->blur[r1], *b2 = &d->blur[r2];
+        const crt_colour *b3 = &d->blur[r3], *b4 = &d->blur[r4];
+        const crt_colour *hrow = &d->beam[r2];
+        crt_colour *lrow = &d->linear[r2];
+        for (x = 0; x < d->sw; x++) {
+            for (c = 0; c < 3; c++) {
+                float glow = kernel[0] * b0[x].c[c] + kernel[1] * b1[x].c[c] +
+                             kernel[2] * b2[x].c[c] + kernel[3] * b3[x].c[c] +
+                             kernel[4] * b4[x].c[c];
+                lrow[x].c[c] = 0.94f * hrow[x].c[c] + 0.06f * glow;
+            }
         }
     }
-    for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
-        size_t at = (size_t)y*w+x;
-        const crt_sample *m = &d->map[at];
-        const crt_colour *a = &d->linear[m->index];
-        float fx = m->x / 65535.0f, fy = m->y / 65535.0f;
-        float rgb[3], luma, scan, shade = m->shade / 65535.0f;
-        u32 pixel = 0xFF000000u;
+    {
         /* A low-strength RGB aperture grille, one triad per three physical
          * pixels. Fade it at small sizes rather than turning text into stripes. */
-        float mask = 0.12f * clamp01((float)w / d->sw - 1);
-        for (c = 0; c < 3; c++) {
-            float top = a[0].c[c] + fx*(a[1].c[c]-a[0].c[c]);
-            float bot = a[stride].c[c] + fx*(a[stride+1].c[c]-a[stride].c[c]);
-            rgb[c] = top + fy*(bot-top);
+        const float mask = 0.12f * clamp01((float)w / d->sw - 1);
+        const float triad[3][3] = {
+            { 1.0f + mask * 2.0f, 1.0f - mask,        1.0f - mask        },
+            { 1.0f - mask,        1.0f + mask * 2.0f, 1.0f - mask        },
+            { 1.0f - mask,        1.0f - mask,        1.0f + mask * 2.0f }
+        };
+        const float inv16384 = 1.0f / 16384.0f;
+        for (y = 0; y < h; y++) {
+            const crt_sample *mrow = &d->map[(size_t)y * w];
+            u32 *prow = &crt->pixels[(size_t)y * w];
+            int tri = 0;
+            for (x = 0; x < w; x++) {
+                const crt_sample *m = &mrow[x];
+                const crt_colour *a = &d->linear[m->index];
+                float fx = m->x / 65535.0f, fy = m->y / 65535.0f;
+                float rgb[3], luma, scan, shade = m->shade / 65535.0f;
+                const float *ph = triad[tri];
+                u32 pixel = 0xFF000000u;
+                for (c = 0; c < 3; c++) {
+                    float top = a[0].c[c] + fx * (a[1].c[c] - a[0].c[c]);
+                    float bot = a[stride].c[c] + fx * (a[stride + 1].c[c] - a[stride].c[c]);
+                    rgb[c] = top + fy * (bot - top);
+                }
+                luma = 0.2126f * rgb[0] + 0.7152f * rgb[1] + 0.0722f * rgb[2];
+                scan = (m->narrow + (m->wide - (float)m->narrow) * sqrtf(luma)) * inv16384;
+                for (c = 0; c < 3; c++) {
+                    int level = (int)(rgb[c] * scan * shade * ph[c] * CRT_GAMMA + 0.5f);
+                    pixel |= (u32)d->encode[clampi(level, CRT_GAMMA)] << (8 * c);
+                }
+                prow[x] = pixel;
+                if (++tri == 3) tri = 0;
+            }
         }
-        luma = 0.2126f*rgb[0] + 0.7152f*rgb[1] + 0.0722f*rgb[2];
-        scan = (m->narrow + (m->wide - (float)m->narrow)*sqrtf(luma)) / 16384.0f;
-        for (c = 0; c < 3; c++) {
-            float phosphor = x % 3 == c ? 1 + mask*2 : 1-mask;
-            int level = (int)(rgb[c]*scan*shade*phosphor*CRT_GAMMA + 0.5f);
-            pixel |= (u32)d->encode[clampi(level, CRT_GAMMA)] << (8*c);
-        }
-        crt->pixels[at] = pixel;
     }
     return Q2_OK;
 }

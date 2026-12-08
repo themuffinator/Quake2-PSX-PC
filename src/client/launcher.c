@@ -113,11 +113,14 @@ typedef struct launcher {
     SDL_Surface  *logo_surface;
     SDL_Texture  *font;
     SDL_Surface  *font_surface;
+    bool          font_attempted;
     char          font_cache[Q2_LAUNCH_PATH_MAX];
     float         ui, ox, oy;           /* pixels per unit, grid origin     */
 
     q2_launch_cfg cfg;
     const char   *cfg_path;
+    char          session_paths[L_MAX_SOURCES][Q2_LAUNCH_PATH_MAX];
+    int           session_count;
 
     src_entry     src[L_MAX_SOURCES];
     int           count;
@@ -420,12 +423,17 @@ static void build_sources(launcher *l, const char *keep)
         SDL_free(cwd);
     }
 
+    for (i = 0; i < l->session_count; i++)
+        add_image(l, l->session_paths[i]);
+
     for (i = 0; i < nd; i++)
         add_drive(l, &drives[i]);
 
     for (i = 0; i < l->count; i++)
         l->src[i].last = l->cfg.last[0] &&
                          q2_launch_path_same(l->src[i].path, l->cfg.last);
+
+    l->font_attempted = false;
 
     l->sel = want[0] ? find_src(l, want) : -1;
     if (l->sel < 0 && l->cfg.last[0])
@@ -472,9 +480,11 @@ static void load_art(launcher *l)
 {
     char path[Q2_LAUNCH_PATH_MAX];
     const char *override = SDL_getenv("Q2PSX_LAUNCHER_ART");
+    const char *base = SDL_GetBasePath();
     SDL_Surface *s;
     if (override) copy_str(path, sizeof(path), override);
-    else snprintf(path, sizeof(path), "%slauncher/cover.bmp", SDL_GetBasePath());
+    else if (base) snprintf(path, sizeof(path), "%slauncher/cover.bmp", base);
+    else return;
     s = SDL_LoadBMP(path);
     if (s) {
         l->cover = SDL_CreateTextureFromSurface(l->r, s);
@@ -556,7 +566,8 @@ done:
 static void load_font(launcher *l)
 {
     int i;
-    if (l->font) return;
+    if (l->font || l->font_attempted) return;
+    l->font_attempted = true;
     for (i = 0; i < l->count; i++)
         if (l->src[i].state == SRC_READY && font_from_disc(l, l->src[i].path)) return;
     if (l->font_cache[0]) {
@@ -626,14 +637,22 @@ static float text(launcher *l, float x, float y, const char *s, int size,
         SDL_SetTextureAlphaModFloat(l->font, c.a);
         for (; *s; s++) {
             unsigned ch = (unsigned char)*s;
+            int use_face = face;
+            int use_native = native;
+            const q2_menu_face *use_f = f;
             SDL_FRect src, dst;
             if (ch >= 124 || ch < 32) ch = '?';
-            if (face && ch >= 'a' && ch <= 'z') ch -= 'a' - 'A';
-            src = (SDL_FRect){ (float)(ch % 16 * 32), (float)(face*256 + ch/16*32),
-                               (float)f->cell_w, (float)f->cell_h };
+            if (use_face && ch >= 'a' && ch <= 'z') ch -= 'a' - 'A';
+            if (use_face && !q2_menu_glyph_defined(use_native, (char)ch)) {
+                use_face = 0;
+                use_native = 8;
+                use_f = q2_menu_face_get(8);
+            }
+            src = (SDL_FRect){ (float)(ch % 16 * 32), (float)(use_face*256 + ch/16*32),
+                               (float)use_f->cell_w, (float)use_f->cell_h };
             dst = (SDL_FRect){ floorf(px_x(l, x)), floorf(px_y(l, y)),
                                size * 8.0f * l->ui,
-                               f->cell_h * (size * 8.0f / native) * L_FONT_Y * l->ui };
+                               use_f->cell_h * (size * 8.0f / use_native) * L_FONT_Y * l->ui };
             SDL_RenderTexture(l->r, l->font, &src, &dst);
             x += 8.0f * size + track;
         }
@@ -901,11 +920,12 @@ static bool present(launcher *l)
     SDL_RenderPresent(l->r);
     if (l->display) {
         q2_crt frame = {0};
-        int w, h;
+        int w = 0, h = 0;
+        SDL_GetWindowSizeInPixels(l->window, &w, &h);
+        if (w < 1 || h < 1) return true;
         frame.pixels = (u32 *)l->surface->pixels;
         frame.width = l->surface->w;
         frame.height = l->surface->h;
-        SDL_GetWindowSizeInPixels(l->window, &w, &h);
         return q2_gl_upload(l->display, &frame) && q2_gl_present(l->display, w, h, 0, 0);
     }
     if (l->presenter) {
@@ -1056,11 +1076,25 @@ static void browser_parent(launcher *l)
     size_t n = strlen(l->directory);
     char previous[Q2_LAUNCH_PATH_MAX];
     int i;
-    if (n && (l->directory[n-1] == '/' || l->directory[n-1] == '\\')) l->directory[--n] = 0;
-    copy_str(previous, sizeof(previous), path_tail(l->directory));
-    l->directory[path_tail(l->directory)-l->directory] = 0;
-    /* A drive root's parent is the list of drives. */
-    if (n == 2 && l->directory[1] == ':') l->directory[0] = 0;
+    if (!n) return;
+    while (n > 1 && (l->directory[n-1] == '/' || l->directory[n-1] == '\\'))
+        l->directory[--n] = 0;
+    if (!strcmp(l->directory, ".")) {
+        l->directory[0] = 0;
+        read_directory(l);
+        return;
+    }
+    if (n == 1 && l->directory[0] == '/') {
+        copy_str(previous, sizeof(previous), "/");
+        l->directory[0] = 0;
+    } else if (n == 2 && l->directory[1] == ':') {
+        /* A drive root's parent is the list of drives ("C:/"). */
+        snprintf(previous, sizeof(previous), "%s/", l->directory);
+        l->directory[0] = 0;
+    } else {
+        copy_str(previous, sizeof(previous), path_tail(l->directory));
+        l->directory[path_tail(l->directory)-l->directory] = 0;
+    }
     read_directory(l);
     for (i = 0; i < l->file_count; i++)
         if (!SDL_strcasecmp(l->files[i].name, previous)) { move_selection(l, i); break; }
@@ -1068,8 +1102,10 @@ static void browser_parent(launcher *l)
 
 static void browse(launcher *l)
 {
+    const char *base;
     if (l->dialog_open) { browser_parent(l); return; }
-    copy_str(l->directory, sizeof(l->directory), SDL_GetBasePath());
+    base = SDL_GetBasePath();
+    copy_str(l->directory, sizeof(l->directory), base ? base : "./");
     if (l->count && l->src[l->sel].kind == SRC_IMAGE) {
         copy_str(l->directory, sizeof(l->directory), l->src[l->sel].path);
         l->directory[path_tail(l->directory)-l->directory] = 0;
@@ -1077,6 +1113,27 @@ static void browse(launcher *l)
     }
     l->dialog_open = true;
     read_directory(l);
+}
+
+static void remember_session_path(launcher *l, const char *path)
+{
+    int i;
+    if (!path || !path[0]) return;
+    for (i = 0; i < l->session_count; i++)
+        if (q2_launch_path_same(l->session_paths[i], path)) return;
+    if (l->session_count < L_MAX_SOURCES)
+        copy_str(l->session_paths[l->session_count++], Q2_LAUNCH_PATH_MAX, path);
+}
+
+static void forget_session_path(launcher *l, const char *path)
+{
+    int i, out = 0;
+    for (i = 0; i < l->session_count; i++) {
+        if (q2_launch_path_same(l->session_paths[i], path)) continue;
+        if (out != i) copy_str(l->session_paths[out], Q2_LAUNCH_PATH_MAX, l->session_paths[i]);
+        out++;
+    }
+    l->session_count = out;
 }
 
 /* A file from the picker or dropped on the window. */
@@ -1105,7 +1162,10 @@ static void take_path(launcher *l, const char *path)
         }
         return;
     }
+    remember_session_path(l, s->path);
     l->sel = (int)(s - l->src);
+    if (s->state == SRC_READY)
+        l->font_attempted = false;
     load_font(l);
     scroll_to_selection(l);
     if (s->state == SRC_READY)
@@ -1145,6 +1205,7 @@ static void forget(launcher *l)
         return;
     s = &l->src[l->sel];
     copy_str(keep, sizeof(keep), s->path);
+    forget_session_path(l, keep);
     q2_launch_cfg_forget(&l->cfg, keep);
     q2_launch_cfg_save(&l->cfg, l->cfg_path);
     build_sources(l, NULL);
@@ -1650,8 +1711,10 @@ int q2_launcher_run(char *out, size_t cap, q2_launcher_host *host,
             do {
                 if (e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
                     SDL_GetWindowSizeInPixels(l->window, &w, &h);
-                    if (!resize_surface(l, w, h)) goto done;
-                    draw(l); /* refresh coordinates before the next pointer event */
+                    if (w > 0 && h > 0) {
+                        if (!resize_surface(l, w, h)) goto done;
+                        draw(l); /* refresh coordinates before the next pointer event */
+                    }
                 }
                 result = handle(l, &e);
             } while (result == RUN_ON && SDL_PollEvent(&e));

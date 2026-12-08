@@ -239,13 +239,21 @@ static void test_firing(void)
         check(varied, "and is not the same every time");
     }
 
-    /* The BFG's fifty cells, and what happens with forty-nine. */
+    /* The BFG's fifty cells, and what happens with forty-nine.
+     * QPlayerFireBFG (0x8004EB10) checks cells >= 50 without spending them;
+     * PrimaryBFG state 2 (0x8004B784) deducts the 50 cells after frame 6. */
     give_all(&inv);
     inv.ammo[Q2_AMMO_CELLS] = 50;
     r = q2_weapon_fire(&inv, &rng, NULL, Q2_WID_BFG, eye, 0, 0, 0, aim,
                        0, 0, false, false, 0);
     check(r.fired, "fifty cells fires the BFG");
-    check_eq_i(inv.ammo[Q2_AMMO_CELLS], 0, "and spends all of them");
+    check_eq_i(inv.ammo[Q2_AMMO_CELLS], 50,
+               "QPlayerFireBFG defers spending cells to PrimaryBFG state 2");
+    check_eq_i(r.sound, -1,
+               "QPlayerFireBFG defers wep_bfg__f1y to PrimaryBFG state 2");
+    check(q2_weapon_consume(&inv, Q2_WID_BFG),
+          "deferred BFG consumption spends fifty cells");
+    check_eq_i(inv.ammo[Q2_AMMO_CELLS], 0, "leaving zero");
 
     give_all(&inv);
     inv.ammo[Q2_AMMO_CELLS] = 49;

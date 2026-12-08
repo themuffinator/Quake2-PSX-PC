@@ -66,7 +66,7 @@ static const q2_weapon_tables k_builtin = {
         {  40,  80, 100 },   /* 8  rocket launcher   0x800AEA08              */
         {  90, 140, 250 },   /* 9  hyperblaster      0x800AEA10              */
         {  40,  96, 256 },   /* 10 railgun           0x800AEA18              */
-        {   0,   0,   0 },   /* 11 BFG               (inside 0x8004BE04)     */
+        {  75, 100, 300 },   /* 11 BFG               0x800AE9AC (PrimaryBFG) */
         {   0,   0,   0 }
     },
 
@@ -210,7 +210,7 @@ q2_result q2_weapon_tables_load(q2_weapon_tables *out, const disc *d,
             0,
             0x800AE9C4u, 0x800AE9CCu, 0x800AE9DCu, 0x800AE9E8u,
             0x800AE9F0u, 0,           0x800AEA00u, 0x800AEA08u,
-            0x800AEA10u, 0x800AEA18u, 0,           0
+            0x800AEA10u, 0x800AEA18u, 0x800AE9ACu, 0
         };
 
         for (i = 0; i < Q2_WT_SLOTS; i++) {

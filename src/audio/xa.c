@@ -5,6 +5,11 @@
 
 #include "xa_impulse.h"
 
+#if defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+#include <emmintrin.h>
+#define Q2_XA_HAVE_SSE2 1
+#endif
+
 void q2_xa_resampler_reset(q2_xa_resampler *resampler)
 {
     if (resampler) memset(resampler, 0, sizeof(*resampler));
@@ -13,29 +18,63 @@ void q2_xa_resampler_reset(q2_xa_resampler *resampler)
 u32 q2_xa_resample_sector(q2_xa_resampler *r, const s16 *input,
                          s16 *output, u32 output_capacity)
 {
-    u32 frame, consumed = 0, ch, tap;
-    if (!r || !input || !output || output_capacity < XA_OUTPUT_FRAMES_PER_SECTOR)
+    s16 hist[XA_CHANNELS][64];
+    u32 frame, consumed = 0, ch, phase, pos;
+    if (!r || !input || !output || output_capacity < XA_OUTPUT_FRAMES_PER_SECTOR ||
+        r->phase >= 7)
         return 0;
+    for (ch = 0; ch < XA_CHANNELS; ch++) {
+        memcpy(hist[ch], r->history[ch], 32 * sizeof(s16));
+        memcpy(hist[ch] + 32, r->history[ch], 32 * sizeof(s16));
+    }
+    phase = r->phase;
+    pos = r->position & 31u;
     for (frame = 0; frame < XA_OUTPUT_FRAMES_PER_SECTOR; frame++) {
+        const s16 *imp = XA_IMPULSE[phase];
+        u32 base = pos + 7u;
         for (ch = 0; ch < XA_CHANNELS; ch++) {
-            s64 sum = 0;
+            const s16 *h = hist[ch] + base;
+            s32 sum;
+#ifdef Q2_XA_HAVE_SSE2
+            __m128i acc = _mm_madd_epi16(
+                _mm_loadu_si128((const __m128i *)(h + 0)),
+                _mm_loadu_si128((const __m128i *)(imp + 0)));
+            acc = _mm_add_epi32(acc, _mm_madd_epi16(
+                _mm_loadu_si128((const __m128i *)(h + 8)),
+                _mm_loadu_si128((const __m128i *)(imp + 8))));
+            acc = _mm_add_epi32(acc, _mm_madd_epi16(
+                _mm_loadu_si128((const __m128i *)(h + 16)),
+                _mm_loadu_si128((const __m128i *)(imp + 16))));
+            acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, _MM_SHUFFLE(1, 0, 3, 2)));
+            acc = _mm_add_epi32(acc, _mm_shuffle_epi32(acc, _MM_SHUFFLE(2, 3, 0, 1)));
+            sum = _mm_cvtsi128_si32(acc) + (s32)h[24] * (s32)imp[24];
+#else
+            u32 tap;
+            sum = 0;
             for (tap = 0; tap < 25; tap++)
-                sum += (s32)r->history[ch][(r->position + 32 - 25 + tap) & 31] *
-                       XA_IMPULSE[r->phase][tap];
+                sum += (s32)h[tap] * (s32)imp[tap];
+#endif
             sum >>= 15;
             if (sum > 32767) sum = 32767;
             if (sum < -32768) sum = -32768;
             output[frame * XA_CHANNELS + ch] = (s16)sum;
         }
-        r->phase += 6;
-        if (r->phase >= 7) {
-            r->phase -= 7;
-            for (ch = 0; ch < XA_CHANNELS; ch++)
-                r->history[ch][r->position] = input[consumed * XA_CHANNELS + ch];
+        phase += 6;
+        if (phase >= 7) {
+            phase -= 7;
+            for (ch = 0; ch < XA_CHANNELS; ch++) {
+                s16 s = input[consumed * XA_CHANNELS + ch];
+                hist[ch][pos] = s;
+                hist[ch][pos + 32u] = s;
+            }
             consumed++;
-            r->position = (r->position + 1) & 31;
+            pos = (pos + 1u) & 31u;
         }
     }
+    r->phase = phase;
+    r->position = pos;
+    for (ch = 0; ch < XA_CHANNELS; ch++)
+        memcpy(r->history[ch], hist[ch], 32 * sizeof(s16));
     return XA_OUTPUT_FRAMES_PER_SECTOR;
 }
 
@@ -421,15 +460,15 @@ s16 q2_xa_cd_volume_step(s16 live, s16 target)
      * maximum 254 it is 64.
      */
     if (live < target) {
-        s16 up = (s16)(live + 4);
+        s32 up = (s32)live + 4;
 
-        return (target < up) ? target : up;
+        return ((s32)target < up) ? target : (s16)up;
     }
 
     if (target < live) {
-        s16 down = (s16)(live - 4);
+        s32 down = (s32)live - 4;
 
-        return (down < target) ? target : down;
+        return (down < (s32)target) ? target : (s16)down;
     }
 
     return live;

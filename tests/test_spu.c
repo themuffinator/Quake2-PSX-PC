@@ -121,6 +121,14 @@ static void test_boundaries(void)
     q2_spu_player_start(&p, data, 16, 0, 0, 0);
     for (i = 0; i < 100; i++) q2_spu_player_next(&p);
     CHECK(p.index == 1 && p.counter == 0 && p.env.level == 32767);
+    /* Null handles are safe no-ops rather than crashes. */
+    CHECK(q2_spu_gaussian(NULL, 0) == 0);
+    q2_spu_envelope_step(NULL);
+    q2_spu_player_start(NULL, data, 16, 0x1000, 0, 0);
+    q2_spu_player_key_off(NULL);
+    CHECK(q2_spu_player_next(NULL) == 0);
+    CHECK(q2_spu_player_sample(NULL, 44100) == 0);
+    CHECK(!q2_spu_player_alive(NULL));
 }
 
 static void test_output_clock(void)

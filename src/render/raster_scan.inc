@@ -14,6 +14,32 @@
  * Attribute origin and scan direction depend on the ORIGINAL leftmost
  * vertex, including tie order. Winding normalization would lose that detail.
  */
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64))
+#include <intrin.h>
+#define RASTER_HAVE_UMULH 1
+static inline u64 raster_umulh(u64 a, u64 b) { return __umulh(a, b); }
+#elif defined(__SIZEOF_INT128__)
+#define RASTER_HAVE_UMULH 1
+static inline u64 raster_umulh(u64 a, u64 b)
+{
+    return (u64)(((unsigned __int128)a * (unsigned __int128)b) >> 64);
+}
+#endif
+
+#ifdef RASTER_HAVE_UMULH
+static u64 raster_recip[1024];
+static bool raster_recip_ready = false;
+
+static void raster_recip_init(void)
+{
+    u32 d;
+    if (raster_recip_ready) return;
+    for (d = 2; d < 1024u; ++d)
+        raster_recip[d] = (~0ULL / (u64)d) + 1ULL;
+    raster_recip_ready = true;
+}
+#endif
+
 typedef struct raster_attr {
     u32 base[5], dx[5], dy[5];  /* r, g, b, u, v */
 } raster_attr;
@@ -28,6 +54,16 @@ static s64 edge_step(int dx, int dy)
     s64 n = (s64)dx * 4294967296LL;
     if (n < 0) n -= dy - 1;
     if (n > 0) n += dy - 1;
+#ifdef RASTER_HAVE_UMULH
+    if (!psx_raster_general_only) {
+        if (dy == 1) return n;
+        if (dy > 1 && dy < 1024) {
+            u64 mag = n < 0 ? (u64)(-n) : (u64)n;
+            u64 q = raster_umulh(mag, raster_recip[dy]);
+            return n < 0 ? -(s64)q : (s64)q;
+        }
+    }
+#endif
     return n / dy;
 }
 
@@ -280,16 +316,16 @@ RASTER_FORCE_INLINE void raster_span_t4_fast(const raster_span_ctx *c, const ras
         texel = clut[(cache->word[line][address & 3u] >> ((u & 3u) * 4u)) & 0x0Fu];
         if (texel) {
             int d = (s8)(u8)dither_pattern;
-            int r = (int)((((u32)texel & 0x1Fu) << 3) * (u32)(rg >> 56)) >> 7;
-            int g = (int)(((((u32)texel >> 5) & 0x1Fu) << 3) * (((u32)rg) >> 24)) >> 7;
-            int b = (int)(((((u32)texel >> 10) & 0x1Fu) << 3) * (u32)(bu >> 56)) >> 7;
-            bool stp = (texel & 0x8000u) != 0;
-            u16 mask = stp ? 0x8000u : mask_force;
+            int r = (int)(((u32)texel & 0x1Fu) * (u32)(rg >> 56)) >> 4;
+            int g = (int)((((u32)texel >> 5) & 0x1Fu) * (((u32)rg) >> 24)) >> 4;
+            int b = (int)((((u32)texel >> 10) & 0x1Fu) * (u32)(bu >> 56)) >> 4;
+            u16 stp_bit = texel & 0x8000u;
+            u16 mask = (u16)(stp_bit | mask_force);
             u16 out;
             r = RASTER_SAT5_AT(r + d);
             g = RASTER_SAT5_AT(g + d);
             b = RASTER_SAT5_AT(b + d);
-            if (semi_prim && stp)   /* blend_pixel, after its own >> 3 */
+            if (semi_prim && stp_bit)   /* blend_pixel, after its own >> 3 */
                 out = (u16)(raster_blend5(row[x], r, g, b, mode) | mask);
             else
                 out = (u16)((u32)r | ((u32)g << 5) | ((u32)b << 10) | mask);
@@ -297,6 +333,80 @@ RASTER_FORCE_INLINE void raster_span_t4_fast(const raster_span_ctx *c, const ras
             if (vrow) vrow[x] = out;
         }
         if (gouraud) rg += drg;   /* flat: zero colour gradients, r g b fixed */
+        bu += dbu;
+        cv += dv;
+        dither_pattern = (dither_pattern >> 8) | (dither_pattern << 24);
+    }
+}
+
+#if defined(_MSC_VER) && !defined(__clang__)
+#define RASTER_NOINLINE static __declspec(noinline)
+#else
+#define RASTER_NOINLINE static __attribute__((noinline))
+#endif
+
+/* Out-of-line bloom companion to raster_span_t4_fast so raster_span keeps its
+ * instruction footprint small while still accelerating short bloom spans. */
+RASTER_NOINLINE void raster_span_t4_fast_bloom(const raster_span_ctx *c, const raster_attr *a,
+                                      const u32 cur[5], u16 *row, u16 *vrow,
+                                      u16 *scene_row, u8 *ui_row,
+                                      u32 dither_pattern, int left, int right)
+{
+    psx_texture_cache *cache = c->cache;
+    const u16 *clut = c->clut_tab;
+    const u16 *vram_words = &c->vram->px[0][0];
+    const u32 umask = ~c->umask & 255u, ufill = c->ufill;
+    const u32 vmask = ~c->vmask & 255u, vfill = c->vfill;
+    const u32 page = (u32)c->page_y * 1024u + (u32)c->page_x;
+    const u16 mask_force = c->mask_force;
+    const bool semi_prim = c->semi_prim;
+    const bool ui = c->ui;
+    const psx_blend mode = c->mode;
+    u64 rg = ((u64)cur[0] << 32) | cur[1];
+    u64 bu = ((u64)cur[2] << 32) | cur[3];
+    u32 cv = cur[4];
+    const u64 drg = c->gouraud ? (((u64)a->dx[0] << 32) | a->dx[1]) : 0ULL;
+    const u64 dbu = ((u64)(c->gouraud ? a->dx[2] : 0u) << 32) | a->dx[3];
+    const u32 dv = a->dx[4];
+    int x;
+    for (x = left; x < right; ++x) {
+        u32 u = ((((u32)bu) >> 24) & umask) | ufill;
+        u32 v = ((cv >> 24) & vmask) | vfill;
+        u32 address = page + v * 1024u + (u >> 2);
+        u32 line = ((address >> 2) & 3u) | ((address >> 8) & 252u);
+        u32 tag = (address & ~3u) + 1u;
+        u16 texel;
+        if (cache->tag[line] != tag) {
+            memcpy(cache->word[line], vram_words + (address & ~3u), 8);
+            cache->tag[line] = tag;
+        }
+        texel = clut[(cache->word[line][address & 3u] >> ((u & 3u) * 4u)) & 0x0Fu];
+        if (texel) {
+            int d = (s8)(u8)dither_pattern;
+            int r = (int)(((u32)texel & 0x1Fu) * (u32)(rg >> 56)) >> 4;
+            int g = (int)((((u32)texel >> 5) & 0x1Fu) * (((u32)rg) >> 24)) >> 4;
+            int b = (int)((((u32)texel >> 10) & 0x1Fu) * (u32)(bu >> 56)) >> 4;
+            u16 stp_bit = texel & 0x8000u;
+            u16 mask = (u16)(stp_bit | mask_force);
+            u16 out;
+            r = RASTER_SAT5_AT(r + d);
+            g = RASTER_SAT5_AT(g + d);
+            b = RASTER_SAT5_AT(b + d);
+            if (semi_prim && stp_bit) {
+                out = (u16)(raster_blend5(row[x], r, g, b, mode) | mask);
+                row[x] = out;
+                if (vrow) vrow[x] = out;
+                if (ui) ui_row[x] = 255;
+                else scene_row[x] = (u16)(raster_blend5(scene_row[x], r, g, b, mode) | mask);
+            } else {
+                out = (u16)((u32)r | ((u32)g << 5) | ((u32)b << 10) | mask);
+                row[x] = out;
+                if (vrow) vrow[x] = out;
+                if (ui) ui_row[x] = 255;
+                else { scene_row[x] = out; ui_row[x] = 0; }
+            }
+        }
+        rg += drg;
         bu += dbu;
         cv += dv;
         dither_pattern = (dither_pattern >> 8) | (dither_pattern << 24);
@@ -323,27 +433,59 @@ RASTER_FORCE_INLINE void raster_span_t4_fast(const raster_span_ctx *c, const ras
  *
  * The SIMD lanes compute what the scalar loop does: 8-bit accumulators from
  * the same 8.24 sums (lane i of block k is the start plus (8k + i) steps, mod
- * 2^32), modulation as an unsigned 16-bit product (at most 248 * 255 = 63240)
- * shifted by 7, the dither added before saturation to 0..255, the top five
- * bits packed with the mask bit, transparent texels left as they were, and
- * on a semi-transparent polygon the STP texels blended per blend_pixel with
- * the word already in the framebuffer.
+ * 2^32), modulation as an unsigned 16-bit product shifted by 4 (equivalent to
+ * ((ch << 3) * intensity) >> 7), the dither added before saturation to 0..255,
+ * the top five bits packed with the mask bit, transparent texels left as they
+ * were, and on a semi-transparent polygon the STP texels blended per
+ * blend_pixel with the word already in the framebuffer (and scene buffer when
+ * bloom capture is active).
  */
-#if defined(_MSC_VER) && !defined(__clang__)
-#define RASTER_NOINLINE static __declspec(noinline)
-#else
-#define RASTER_NOINLINE static __attribute__((noinline))
-#endif
+static inline __m128i raster_sse2_blend8(__m128i old, __m128i c0, __m128i c1,
+                                         __m128i c2, __m128i c31, __m128i zero,
+                                         __m128i hi, psx_blend mode)
+{
+    __m128i br = _mm_and_si128(old, c31);
+    __m128i bg = _mm_and_si128(_mm_srli_epi16(old, 5), c31);
+    __m128i bb = _mm_and_si128(_mm_srli_epi16(old, 10), c31);
+    __m128i nr, ng, nb;
+    switch (mode) {
+    case PSX_BLEND_HALF:
+        nr = _mm_srli_epi16(_mm_add_epi16(br, c0), 1);
+        ng = _mm_srli_epi16(_mm_add_epi16(bg, c1), 1);
+        nb = _mm_srli_epi16(_mm_add_epi16(bb, c2), 1);
+        break;
+    case PSX_BLEND_ADD:
+        nr = _mm_min_epi16(_mm_add_epi16(br, c0), c31);
+        ng = _mm_min_epi16(_mm_add_epi16(bg, c1), c31);
+        nb = _mm_min_epi16(_mm_add_epi16(bb, c2), c31);
+        break;
+    case PSX_BLEND_SUB:
+        nr = _mm_max_epi16(_mm_sub_epi16(br, c0), zero);
+        ng = _mm_max_epi16(_mm_sub_epi16(bg, c1), zero);
+        nb = _mm_max_epi16(_mm_sub_epi16(bb, c2), zero);
+        break;
+    default:   /* PSX_BLEND_QUARTER */
+        nr = _mm_min_epi16(_mm_add_epi16(br, _mm_srli_epi16(c0, 2)), c31);
+        ng = _mm_min_epi16(_mm_add_epi16(bg, _mm_srli_epi16(c1, 2)), c31);
+        nb = _mm_min_epi16(_mm_add_epi16(bb, _mm_srli_epi16(c2, 2)), c31);
+        break;
+    }
+    return _mm_or_si128(_mm_or_si128(nr, _mm_slli_epi16(ng, 5)),
+                        _mm_or_si128(_mm_slli_epi16(nb, 10), hi));
+}
+
 /* Not inlined: its vector registers and texel buffer would otherwise be set
  * up (and on Windows x64, xmm6-15 saved) by every raster_span call, which in
  * a four-player frame of eight-pixel spans cost more than the vectors saved. */
 RASTER_NOINLINE void raster_span_t4_sse2(const raster_span_ctx *c, const raster_attr *a,
                                 const u32 cur[5], u16 *row, u16 *vrow,
+                                u16 *scene_row, u8 *ui_row,
                                 u32 dither_pattern, int left, int right,
                                 bool gouraud)
 {
     u16 texels[RASTER_SSE2_MAX_SPAN];
     const bool semi = c->semi_prim;
+    const bool ui = c->ui;
     const psx_blend mode = c->mode;
     psx_texture_cache *cache = c->cache;
     const u16 *clut = c->clut_tab;
@@ -356,23 +498,40 @@ RASTER_NOINLINE void raster_span_t4_sse2(const raster_span_ctx *c, const raster_
     int n = right - left, i;
 
     /* Pass 1: the fetches, exactly raster_span_t4_fast's. */
-    for (i = 0; i < n; ++i) {
-        u32 u = ((cu >> 24) & umask) | ufill;
-        u32 v = ((cv >> 24) & vmask) | vfill;
-        u32 address = page + v * 1024u + (u >> 2);
-        u32 line = ((address >> 2) & 3u) | ((address >> 8) & 252u);
-        u32 tag = (address & ~3u) + 1u;
-        if (cache->tag[line] != tag) {
-            memcpy(cache->word[line], vram_words + (address & ~3u), 8);
-            cache->tag[line] = tag;
+    if (umask == 255u && ufill == 0u && vmask == 255u && vfill == 0u) {
+        for (i = 0; i < n; ++i) {
+            u32 u = cu >> 24;
+            u32 v = cv >> 24;
+            u32 address = page + v * 1024u + (u >> 2);
+            u32 line = ((address >> 2) & 3u) | ((address >> 8) & 252u);
+            u32 tag = (address & ~3u) + 1u;
+            if (cache->tag[line] != tag) {
+                memcpy(cache->word[line], vram_words + (address & ~3u), 8);
+                cache->tag[line] = tag;
+            }
+            texels[i] = clut[(cache->word[line][address & 3u] >> ((u & 3u) * 4u)) & 0x0Fu];
+            cu += du; cv += dv;
         }
-        texels[i] = clut[(cache->word[line][address & 3u] >> ((u & 3u) * 4u)) & 0x0Fu];
-        cu += du; cv += dv;
+    } else {
+        for (i = 0; i < n; ++i) {
+            u32 u = ((cu >> 24) & umask) | ufill;
+            u32 v = ((cv >> 24) & vmask) | vfill;
+            u32 address = page + v * 1024u + (u >> 2);
+            u32 line = ((address >> 2) & 3u) | ((address >> 8) & 252u);
+            u32 tag = (address & ~3u) + 1u;
+            if (cache->tag[line] != tag) {
+                memcpy(cache->word[line], vram_words + (address & ~3u), 8);
+                cache->tag[line] = tag;
+            }
+            texels[i] = clut[(cache->word[line][address & 3u] >> ((u & 3u) * 4u)) & 0x0Fu];
+            cu += du; cv += dv;
+        }
     }
 
     /* Pass 2: eight pixels at a time. */
     {
         const __m128i zero = _mm_setzero_si128();
+        const __m128i ones = _mm_set1_epi8(-1);
         const __m128i c255 = _mm_set1_epi16(255);
         const __m128i c31 = _mm_set1_epi16(31);
         const __m128i hi = _mm_set1_epi16(-32768);   /* 0x8000, the mask bit */
@@ -383,84 +542,117 @@ RASTER_NOINLINE void raster_span_t4_sse2(const raster_span_ctx *c, const raster_
                                             (s8)(u8)(dither_pattern >> 16), (s8)(u8)(dither_pattern >> 24),
                                             (s8)(u8)dither_pattern, (s8)(u8)(dither_pattern >> 8),
                                             (s8)(u8)(dither_pattern >> 16), (s8)(u8)(dither_pattern >> 24));
-        __m128i acc[3][2], step[3];
+        __m128i acc[3][2], step[3], flat_int[3];
         int ch, x = 0;
-        for (ch = 0; ch < 3; ++ch) {
-            u32 b0 = cur[ch], d = gouraud ? a->dx[ch] : 0u;
-            acc[ch][0] = _mm_setr_epi32((int)b0, (int)(b0 + d), (int)(b0 + 2u * d), (int)(b0 + 3u * d));
-            acc[ch][1] = _mm_setr_epi32((int)(b0 + 4u * d), (int)(b0 + 5u * d), (int)(b0 + 6u * d), (int)(b0 + 7u * d));
-            step[ch] = _mm_set1_epi32((int)(8u * d));
+        if (gouraud) {
+            for (ch = 0; ch < 3; ++ch) {
+                u32 b0 = cur[ch], d = a->dx[ch];
+                acc[ch][0] = _mm_setr_epi32((int)b0, (int)(b0 + d), (int)(b0 + 2u * d), (int)(b0 + 3u * d));
+                acc[ch][1] = _mm_setr_epi32((int)(b0 + 4u * d), (int)(b0 + 5u * d), (int)(b0 + 6u * d), (int)(b0 + 7u * d));
+                step[ch] = _mm_set1_epi32((int)(8u * d));
+            }
+        } else {
+            for (ch = 0; ch < 3; ++ch)
+                flat_int[ch] = _mm_set1_epi16((short)(cur[ch] >> 24));
         }
         for (; x + 8 <= n; x += 8) {
             __m128i t = _mm_loadu_si128((const __m128i *)(texels + x));
             __m128i keep = _mm_cmpeq_epi16(t, zero);
-            __m128i out, old;
-            __m128i comp[3];
+            int keep_mask = _mm_movemask_epi8(keep);
+            __m128i out_opaque, comp[3];
             /* Channel CH's five texel bits sit at bit 5 * CH (an immediate,
              * hence the macro rather than a loop). */
 #define RASTER_SSE2_CHANNEL(CH)                                                                      \
             {                                                                                        \
-                __m128i lo8 = _mm_srli_epi32(acc[CH][0], 24), hi8 = _mm_srli_epi32(acc[CH][1], 24);  \
-                __m128i intensity = _mm_packs_epi32(lo8, hi8);   /* 0..255 */                        \
-                __m128i texel8 = _mm_slli_epi16(_mm_and_si128(_mm_srli_epi16(t, 5 * (CH)), c31), 3); \
-                __m128i v = _mm_srli_epi16(_mm_mullo_epi16(texel8, intensity), 7);                   \
+                __m128i intensity;                                                                   \
+                __m128i texel5 = _mm_and_si128(_mm_srli_epi16(t, 5 * (CH)), c31);                    \
+                __m128i v;                                                                           \
+                if (gouraud) {                                                                       \
+                    __m128i lo8 = _mm_srli_epi32(acc[CH][0], 24);                                    \
+                    __m128i hi8 = _mm_srli_epi32(acc[CH][1], 24);                                    \
+                    intensity = _mm_packs_epi32(lo8, hi8);                                           \
+                    acc[CH][0] = _mm_add_epi32(acc[CH][0], step[CH]);                                \
+                    acc[CH][1] = _mm_add_epi32(acc[CH][1], step[CH]);                                \
+                } else {                                                                             \
+                    intensity = flat_int[CH];                                                        \
+                }                                                                                    \
+                v = _mm_srli_epi16(_mm_mullo_epi16(texel5, intensity), 4);                           \
                 v = _mm_add_epi16(v, dith);                                                          \
                 v = _mm_min_epi16(_mm_max_epi16(v, zero), c255);                                     \
                 comp[CH] = _mm_srli_epi16(v, 3);                                                     \
-                acc[CH][0] = _mm_add_epi32(acc[CH][0], step[CH]);                                    \
-                acc[CH][1] = _mm_add_epi32(acc[CH][1], step[CH]);                                    \
             }
             RASTER_SSE2_CHANNEL(0)
             RASTER_SSE2_CHANNEL(1)
             RASTER_SSE2_CHANNEL(2)
 #undef RASTER_SSE2_CHANNEL
-            out = _mm_or_si128(_mm_or_si128(comp[0], _mm_slli_epi16(comp[1], 5)),
-                               _mm_or_si128(_mm_slli_epi16(comp[2], 10),
-                                            _mm_or_si128(_mm_and_si128(t, hi), force)));
-            old = _mm_loadu_si128((const __m128i *)(row + left + x));
-            if (semi) {
-                /* A semi-transparent polygon blends its STP texels with the
-                 * framebuffer word (blend_pixel after its >> 3); the rest are
-                 * opaque. */
-                __m128i stp = _mm_cmpeq_epi16(_mm_and_si128(t, hi), hi);
-                if (_mm_movemask_epi8(stp)) {
-                    __m128i br = _mm_and_si128(old, c31);
-                    __m128i bg = _mm_and_si128(_mm_srli_epi16(old, 5), c31);
-                    __m128i bb = _mm_and_si128(_mm_srli_epi16(old, 10), c31);
-                    __m128i nr, ng, nb, blended;
-                    switch (mode) {
-                    case PSX_BLEND_HALF:
-                        nr = _mm_srli_epi16(_mm_add_epi16(br, comp[0]), 1);
-                        ng = _mm_srli_epi16(_mm_add_epi16(bg, comp[1]), 1);
-                        nb = _mm_srli_epi16(_mm_add_epi16(bb, comp[2]), 1);
-                        break;
-                    case PSX_BLEND_ADD:
-                        nr = _mm_min_epi16(_mm_add_epi16(br, comp[0]), c31);
-                        ng = _mm_min_epi16(_mm_add_epi16(bg, comp[1]), c31);
-                        nb = _mm_min_epi16(_mm_add_epi16(bb, comp[2]), c31);
-                        break;
-                    case PSX_BLEND_SUB:
-                        nr = _mm_max_epi16(_mm_sub_epi16(br, comp[0]), zero);
-                        ng = _mm_max_epi16(_mm_sub_epi16(bg, comp[1]), zero);
-                        nb = _mm_max_epi16(_mm_sub_epi16(bb, comp[2]), zero);
-                        break;
-                    default:   /* PSX_BLEND_QUARTER */
-                        nr = _mm_min_epi16(_mm_add_epi16(br, _mm_srli_epi16(comp[0], 2)), c31);
-                        ng = _mm_min_epi16(_mm_add_epi16(bg, _mm_srli_epi16(comp[1], 2)), c31);
-                        nb = _mm_min_epi16(_mm_add_epi16(bb, _mm_srli_epi16(comp[2], 2)), c31);
-                        break;
+            out_opaque = _mm_or_si128(_mm_or_si128(comp[0], _mm_slli_epi16(comp[1], 5)),
+                                      _mm_or_si128(_mm_slli_epi16(comp[2], 10),
+                                                   _mm_or_si128(_mm_and_si128(t, hi), force)));
+            if (!semi && keep_mask == 0) {
+                /* All eight pixels are opaque and non-transparent: direct stores. */
+                _mm_storeu_si128((__m128i *)(row + left + x), out_opaque);
+                if (vrow) _mm_storeu_si128((__m128i *)(vrow + left + x), out_opaque);
+                if (scene_row) {
+                    if (ui) {
+                        _mm_storel_epi64((__m128i *)(ui_row + left + x), ones);
+                    } else {
+                        _mm_storeu_si128((__m128i *)(scene_row + left + x), out_opaque);
+                        _mm_storel_epi64((__m128i *)(ui_row + left + x), zero);
                     }
-                    blended = _mm_or_si128(_mm_or_si128(nr, _mm_slli_epi16(ng, 5)),
-                                           _mm_or_si128(_mm_slli_epi16(nb, 10), hi));
-                    out = _mm_or_si128(_mm_and_si128(stp, blended), _mm_andnot_si128(stp, out));
                 }
+                continue;
             }
-            _mm_storeu_si128((__m128i *)(row + left + x),
-                             _mm_or_si128(_mm_and_si128(keep, old), _mm_andnot_si128(keep, out)));
-            if (vrow) {
-                old = _mm_loadu_si128((const __m128i *)(vrow + left + x));
-                _mm_storeu_si128((__m128i *)(vrow + left + x),
+            {
+                __m128i old = _mm_loadu_si128((const __m128i *)(row + left + x));
+                __m128i out = out_opaque;
+                __m128i stp = zero;
+                bool has_stp = false;
+                if (semi) {
+                    /* A semi-transparent polygon blends its STP texels with the
+                     * framebuffer word (blend_pixel after its >> 3); the rest are
+                     * opaque. */
+                    stp = _mm_cmpeq_epi16(_mm_and_si128(t, hi), hi);
+                    has_stp = _mm_movemask_epi8(stp) != 0;
+                    if (has_stp) {
+                        __m128i blended = raster_sse2_blend8(old, comp[0], comp[1], comp[2],
+                                                             c31, zero, hi, mode);
+                        out = _mm_or_si128(_mm_and_si128(stp, blended),
+                                           _mm_andnot_si128(stp, out_opaque));
+                    }
+                }
+                _mm_storeu_si128((__m128i *)(row + left + x),
                                  _mm_or_si128(_mm_and_si128(keep, old), _mm_andnot_si128(keep, out)));
+                if (vrow) {
+                    __m128i vold = _mm_loadu_si128((const __m128i *)(vrow + left + x));
+                    _mm_storeu_si128((__m128i *)(vrow + left + x),
+                                     _mm_or_si128(_mm_and_si128(keep, vold), _mm_andnot_si128(keep, out)));
+                }
+                if (scene_row) {
+                    if (ui) {
+                        __m128i k8 = _mm_packs_epi16(keep, keep);
+                        __m128i old_u = _mm_loadl_epi64((const __m128i *)(ui_row + left + x));
+                        _mm_storel_epi64((__m128i *)(ui_row + left + x),
+                                         _mm_or_si128(old_u, _mm_andnot_si128(k8, ones)));
+                    } else {
+                        __m128i sold = _mm_loadu_si128((const __m128i *)(scene_row + left + x));
+                        __m128i sout = out_opaque;
+                        __m128i keep_u16 = keep;
+                        if (has_stp) {
+                            __m128i sblend = raster_sse2_blend8(sold, comp[0], comp[1], comp[2],
+                                                                c31, zero, hi, mode);
+                            sout = _mm_or_si128(_mm_and_si128(stp, sblend),
+                                                _mm_andnot_si128(stp, out_opaque));
+                            keep_u16 = _mm_or_si128(keep, stp);
+                        }
+                        _mm_storeu_si128((__m128i *)(scene_row + left + x),
+                                         _mm_or_si128(_mm_and_si128(keep, sold), _mm_andnot_si128(keep, sout)));
+                        {
+                            __m128i k8 = _mm_packs_epi16(keep_u16, keep_u16);
+                            __m128i old_u = _mm_loadl_epi64((const __m128i *)(ui_row + left + x));
+                            _mm_storel_epi64((__m128i *)(ui_row + left + x), _mm_and_si128(old_u, k8));
+                        }
+                    }
+                }
             }
         }
         /* The last few pixels, as raster_span_t4_fast does them. */
@@ -473,20 +665,32 @@ RASTER_NOINLINE void raster_span_t4_sse2(const raster_span_ctx *c, const raster_
                 u16 texel = texels[x];
                 if (texel) {
                     int d = (s8)(u8)pattern;
-                    int r = (int)((((u32)texel & 0x1Fu) << 3) * (rr >> 24)) >> 7;
-                    int g = (int)(((((u32)texel >> 5) & 0x1Fu) << 3) * (gg >> 24)) >> 7;
-                    int b = (int)(((((u32)texel >> 10) & 0x1Fu) << 3) * (bb >> 24)) >> 7;
+                    int r = (int)(((u32)texel & 0x1Fu) * (rr >> 24)) >> 4;
+                    int g = (int)((((u32)texel >> 5) & 0x1Fu) * (gg >> 24)) >> 4;
+                    int b = (int)((((u32)texel >> 10) & 0x1Fu) * (bb >> 24)) >> 4;
+                    u16 stp_bit = texel & 0x8000u;
+                    u16 mask = (u16)(stp_bit | c->mask_force);
                     u16 out;
                     r = RASTER_SAT5_AT(r + d);
                     g = RASTER_SAT5_AT(g + d);
                     b = RASTER_SAT5_AT(b + d);
-                    if (semi && (texel & 0x8000u))
-                        out = (u16)(raster_blend5(row[left + x], r, g, b, mode) | 0x8000u);
-                    else
-                        out = (u16)((u32)r | ((u32)g << 5) | ((u32)b << 10) |
-                                    ((texel & 0x8000u) ? 0x8000u : c->mask_force));
-                    row[left + x] = out;
-                    if (vrow) vrow[left + x] = out;
+                    if (semi && stp_bit) {
+                        out = (u16)(raster_blend5(row[left + x], r, g, b, mode) | mask);
+                        row[left + x] = out;
+                        if (vrow) vrow[left + x] = out;
+                        if (scene_row) {
+                            if (ui) ui_row[left + x] = 255;
+                            else scene_row[left + x] = (u16)(raster_blend5(scene_row[left + x], r, g, b, mode) | mask);
+                        }
+                    } else {
+                        out = (u16)((u32)r | ((u32)g << 5) | ((u32)b << 10) | mask);
+                        row[left + x] = out;
+                        if (vrow) vrow[left + x] = out;
+                        if (scene_row) {
+                            if (ui) ui_row[left + x] = 255;
+                            else { scene_row[left + x] = out; ui_row[left + x] = 0; }
+                        }
+                    }
                 }
                 if (gouraud) { rr += a->dx[0]; gg += a->dx[1]; bb += a->dx[2]; }
                 pattern = (pattern >> 8) | (pattern << 24);
@@ -530,7 +734,7 @@ static void raster_span(psx_framebuffer *fb, const psx_raster_opts *opts,
     drow = psx_dither_matrix[(y + fb->vram_y) & 3];
     row_skip = opts->skip_field && (((y + fb->vram_y) & 1) == opts->field);
 
-    if (c->fast4 && !row_skip && !scene_row && right - left < 4096) {
+    if (c->fast4 && !row_skip && right - left < 4096) {
         int ph = (left + fb->vram_x) & 3;
         u32 pattern = (u32)(u8)drow[ph] | ((u32)(u8)drow[(ph + 1) & 3] << 8) |
                       ((u32)(u8)drow[(ph + 2) & 3] << 16) | ((u32)(u8)drow[(ph + 3) & 3] << 24);
@@ -541,12 +745,17 @@ static void raster_span(psx_framebuffer *fb, const psx_raster_opts *opts,
             right - left <= RASTER_SSE2_MAX_SPAN &&
             (!vrow || (u32)(fb->vram_y + y - c->page_y) >= 256u ||
              fb->vram_x + right <= c->page_x || fb->vram_x + left >= c->page_x + 64)) {
-            raster_span_t4_sse2(c, a, cur, row, vrow, pattern, left, right, c->gouraud);
+            raster_span_t4_sse2(c, a, cur, row, vrow, scene_row, ui_row,
+                                pattern, left, right, c->gouraud);
             return;
         }
 #endif
-        if (c->gouraud) raster_span_t4_fast(c, a, cur, row, vrow, pattern, left, right, true);
-        else            raster_span_t4_fast(c, a, cur, row, vrow, pattern, left, right, false);
+        if (!scene_row) {
+            if (c->gouraud) raster_span_t4_fast(c, a, cur, row, vrow, pattern, left, right, true);
+            else            raster_span_t4_fast(c, a, cur, row, vrow, pattern, left, right, false);
+        } else {
+            raster_span_t4_fast_bloom(c, a, cur, row, vrow, scene_row, ui_row, pattern, left, right);
+        }
         return;
     }
 
@@ -600,16 +809,14 @@ static void raster_triangle(psx_framebuffer *fb,
                             const raster_vertex *v0,
                             const raster_vertex *v1,
                             const raster_vertex *v2,
-                            const psx_prim *prim,
-                            const psx_vram *vram,
-                            const psx_raster_opts *opts)
+                            const psx_raster_opts *opts,
+                            const raster_span_ctx *span)
 {
     const raster_vertex *v[3] = {v0,v1,v2}, *core, *tmp;
     raster_attr attr = {0};
-    raster_span_ctx span;
     s64 base, slope, upper = 0, lower = 0;
     int den, cv, i, j, vo, vp;
-    bool right, textured, gouraud, dither;
+    bool right;
     struct {
         s64 x[2], step[2];
         int y, end;
@@ -630,14 +837,72 @@ static void raster_triangle(psx_framebuffer *fb,
     den = (v[1]->x-v[0]->x)*(v[2]->y-v[1]->y) -
           (v[2]->x-v[1]->x)*(v[1]->y-v[0]->y);
     if (!den) return;
-    textured = opts->textures && vram &&
-        (prim->kind == PSX_PRIM_FT3 || prim->kind == PSX_PRIM_GT3 ||
-         prim->kind == PSX_PRIM_FT4 || prim->kind == PSX_PRIM_GT4);
-    gouraud = prim->kind == PSX_PRIM_G3 || prim->kind == PSX_PRIM_G4 ||
-              prim->kind == PSX_PRIM_GT3 || prim->kind == PSX_PRIM_GT4;
-    if (textured && opts->missing_texture_bank) return;
-    dither = opts->dither && (textured ? prim->textured_blend : gouraud);
 
+    /* Early reject completely clipped triangles when coordinates cannot wrap
+     * 11-bit native GPU space. */
+    if (!psx_raster_general_only) {
+        int min_x = core->x;
+        int max_x = v[0]->x > v[1]->x ? (v[0]->x > v[2]->x ? v[0]->x : v[2]->x)
+                                      : (v[1]->x > v[2]->x ? v[1]->x : v[2]->x);
+        bool can_wrap = opts->native_coords &&
+            (v[0]->y + fb->vram_y < -1024 || v[2]->y + fb->vram_y > 1023 ||
+             min_x + fb->vram_x < -1024 || max_x + fb->vram_x > 1023);
+        if (!can_wrap &&
+            (v[2]->y <= span->cy0 || v[0]->y >= span->cy1 ||
+             max_x + 1 <= span->cx0 || min_x >= span->cx1))
+            return;
+    }
+
+#ifdef RASTER_HAVE_UMULH
+    raster_recip_init();
+    {
+        u64 aden = den < 0 ? (u64)(-(s64)den) : (u64)den;
+        bool use_rcp = !psx_raster_general_only && aden < 1024u;
+        u64 rcp = (use_rcp && aden > 1u) ? raster_recip[aden] : 0ULL;
+        bool den_neg = den < 0;
+        for (i=0;i<5;++i) {
+            int av[3];
+            for (j=0;j<3;++j) {
+                switch (i) {
+                case 0: av[j]=v[j]->r; break;
+                case 1: av[j]=v[j]->g; break;
+                case 2: av[j]=v[j]->b; break;
+                case 3: av[j]=v[j]->u; break;
+                default:av[j]=v[j]->v; break;
+                }
+            }
+            if (i<3 ? span->gouraud : span->textured) {
+                s64 nx=(s64)(av[1]-av[0])*(v[2]->y-v[1]->y)-
+                       (s64)(av[2]-av[1])*(v[1]->y-v[0]->y);
+                s64 ny=(s64)(v[1]->x-v[0]->x)*(av[2]-av[1])-
+                       (s64)(v[2]->x-v[1]->x)*(av[1]-av[0]);
+                if (use_rcp) {
+                    s64 vx = nx * 4096LL, vy = ny * 4096LL;
+                    if (aden == 1u) {
+                        attr.dx[i]=(u32)(den_neg ? -vx : vx)<<12;
+                        attr.dy[i]=(u32)(den_neg ? -vy : vy)<<12;
+                    } else {
+                        u64 qx = raster_umulh(vx < 0 ? (u64)(-vx) : (u64)vx, rcp);
+                        u64 qy = raster_umulh(vy < 0 ? (u64)(-vy) : (u64)vy, rcp);
+                        s64 sx = ((vx < 0) ^ den_neg) ? -(s64)qx : (s64)qx;
+                        s64 sy = ((vy < 0) ^ den_neg) ? -(s64)qy : (s64)qy;
+                        attr.dx[i]=(u32)sx<<12;
+                        attr.dy[i]=(u32)sy<<12;
+                    }
+                } else if (nx >= -524287 && nx <= 524287 && ny >= -524287 && ny <= 524287 &&
+                           !psx_raster_general_only) {
+                    attr.dx[i]=(u32)((s32)nx*4096/den)<<12;
+                    attr.dy[i]=(u32)((s32)ny*4096/den)<<12;
+                } else {
+                    attr.dx[i]=(u32)(nx*4096/den)<<12;
+                    attr.dy[i]=(u32)(ny*4096/den)<<12;
+                }
+            }
+            attr.base[i]=((u32)av[cv]<<24)+0x800000u -
+                         attr.dx[i]*(u32)core->x-attr.dy[i]*(u32)core->y;
+        }
+    }
+#else
     for (i=0;i<5;++i) {
         int av[3];
         for (j=0;j<3;++j) {
@@ -649,14 +914,11 @@ static void raster_triangle(psx_framebuffer *fb,
             default:av[j]=v[j]->v; break;
             }
         }
-        if (i<3 ? gouraud : textured) {
+        if (i<3 ? span->gouraud : span->textured) {
             s64 nx=(av[1]-av[0])*(v[2]->y-v[1]->y)-
                    (av[2]-av[1])*(v[1]->y-v[0]->y);
             s64 ny=(v[1]->x-v[0]->x)*(av[2]-av[1])-
                    (v[2]->x-v[1]->x)*(av[1]-av[0]);
-            /* A 32-bit divide when the product fits, which for a polygon
-             * inside the 1023 x 511 limit it always does (|ny| <= 2 * 1023
-             * * 255); C truncates toward zero at either width. */
             if (nx >= -524287 && nx <= 524287 && ny >= -524287 && ny <= 524287 &&
                 !psx_raster_general_only) {
                 attr.dx[i]=(u32)((s32)nx*4096/den)<<12;
@@ -669,6 +931,7 @@ static void raster_triangle(psx_framebuffer *fb,
         attr.base[i]=((u32)av[cv]<<24)+0x800000u -
                      attr.dx[i]*(u32)core->x-attr.dy[i]*(u32)core->y;
     }
+#endif
 
     base=edge_start(v[0]->x);
     slope=edge_step(v[2]->x-v[0]->x,v[2]->y-v[0]->y);
@@ -695,7 +958,6 @@ static void raster_triangle(psx_framebuffer *fb,
     part[vo^1].x[!right]=base+(v[1^vp]->y-v[0]->y)*slope;
     part[vo^1].step[!right]=slope;
     part[vo^1].up=vp!=0;
-    raster_span_setup(&span,fb,prim,vram,opts,textured,gouraud,dither);
     for (i=0;i<2;++i) {
         int y=part[i].y;
         s64 left=part[i].x[0], right_x=part[i].x[1];
@@ -703,7 +965,7 @@ static void raster_triangle(psx_framebuffer *fb,
             if (part[i].up) {
                 --y; left-=part[i].step[0]; right_x-=part[i].step[1];
             }
-            raster_span(fb,opts,&span,&attr,y,(int)(left>>32),
+            raster_span(fb,opts,span,&attr,y,(int)(left>>32),
                         (int)(right_x>>32));
             if (!part[i].up) {
                 ++y; left+=part[i].step[0]; right_x+=part[i].step[1];
@@ -728,7 +990,12 @@ static void raster_line(psx_framebuffer *fb, const psx_prim *prim,
         int t=x0; x0=x1; x1=t; t=y0; y0=y1; y1=t;
         first=1; last=0;
     }
-    if (k) { dx=edge_step(x1-x0,k); dy=edge_step(y1-y0,k); }
+    if (k) {
+#ifdef RASTER_HAVE_UMULH
+        raster_recip_init();
+#endif
+        dx=edge_step(x1-x0,k); dy=edge_step(y1-y0,k);
+    }
     x=(s64)x0*4294967296LL+2147483648LL-1024;
     y=(s64)y0*4294967296LL+2147483648LL-(dy<0?1024:0);
     for (c=0;c<3;++c) {

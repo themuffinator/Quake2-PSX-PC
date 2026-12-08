@@ -4285,12 +4285,25 @@ static void test_muzzle_clip(void)
     check_eq_i(q2_sim_proj_scan.muzzle_clipped, 0, "unclipped");
 
     memset(&q2_sim_proj_scan, 0, sizeof(q2_sim_proj_scan));
-    q2_sim_spawn(&sim, feet, 1024);
+    q2_sim_spawn(&sim, feet, 1024);                 /* facing +X, muzzle pokes past wall */
+    sim.combat.weapon_id = Q2_WID_BFG;
+    sim.combat.inv.ammo[Q2_AMMO_CELLS] = 200;
+    r = q2_sim_fire(&sim);
+    check(!r.fired, "BFG muzzle outside PrimaryColl is rejected by 0x80045088");
+    check_eq_i(sim.combat.inv.ammo[Q2_AMMO_CELLS], 200,
+               "rejected BFG spends no cells");
+
+    memset(&q2_sim_proj_scan, 0, sizeof(q2_sim_proj_scan));
+    q2_sim_spawn(&sim, feet, 3072);                 /* facing -X, open room */
     sim.combat.weapon_id = Q2_WID_BFG;
     r = q2_sim_fire(&sim);
-    check(r.fired, "the BFG fires at the wall");
+    check(r.fired, "the BFG fires into open room");
     check_eq_i(q2_sim_proj_scan.muzzle_clipped, 0,
                "AnyoneFireBFG has no clip, so neither does the port");
+    check_eq_i(sim.combat.inv.ammo[Q2_AMMO_CELLS], 150,
+               "PrimaryBFG state 2 spends fifty cells");
+    check_eq_i(sim.player[0].kick[0], Q2_BFG_KICK_PITCH,
+               "and applies the -91 pitch view kick");
     {
         /* PrimaryBFG 0x8004B438..0x8004B458: the ball's cell is
          * FindNewSpaceFromOld's (0x80055020), the end of the walk from the

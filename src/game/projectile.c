@@ -276,6 +276,42 @@ s32 q2_projectile_hand_held_index(const q2_projectiles *list, s32 owner)
     return -1;
 }
 
+s32 q2_projectile_bfg_pending_index(const q2_projectiles *list, s32 owner)
+{
+    u32 i;
+
+    if (!list)
+        return -1;
+
+    for (i = 0; i < Q2_PROJ_MAX; i++) {
+        const q2_projectile *p = &list->p[i];
+
+        if (p->in_use && p->kind == Q2_PROJ_BFG &&
+            (p->node == Q2_PROJ_NODE_BFG_WINDUP ||
+             p->node == Q2_PROJ_NODE_BFG_READY) &&
+            p->owner == owner)
+            return (s32)i;
+    }
+    return -1;
+}
+
+void q2_projectile_bfg_commit(q2_projectile *p, const s32 origin[3],
+                              const s16 aim[3], s32 node, s32 now)
+{
+    int k;
+
+    if (!p || !origin || !aim)
+        return;
+    for (k = 0; k < 3; k++) {
+        s32 raw = (s32)(((s64)aim[k] * Q2_BFG_RAW_SPEED) >> 12);
+        p->pos[k] = origin[k];
+        p->vel[k] = raw_to_fixed(raw, Q2_BFG_VEL_DIV);
+    }
+    p->node      = node >= 0 ? node : Q2_PROJ_NODE_UNKNOWN;
+    p->expires   = now + Q2_BFG_LIFETIME;
+    p->beam_time = 0;
+}
+
 s32 q2_projectile_hand_charge(const q2_projectiles *list, s32 owner)
 {
     s32 index = q2_projectile_hand_held_index(list, owner);
@@ -335,6 +371,16 @@ void q2_projectile_step(q2_projectiles *list, u32 index, s32 gravity, s32 dt,
     p = &list->p[index];
     if (!p->in_use)
         return;
+
+    /* PrimaryBFG states 1..2 are hidden windup states with no motion or
+     * safety-lifetime countdown (0x8004B358..0x8004B370). */
+    if (p->kind == Q2_PROJ_BFG &&
+        (p->node == Q2_PROJ_NODE_BFG_WINDUP ||
+         p->node == Q2_PROJ_NODE_BFG_READY)) {
+        memcpy(out->from, p->pos, sizeof(out->from));
+        memcpy(out->to, p->pos, sizeof(out->to));
+        return;
+    }
 
     /* Grenade3 state 1 is positioned by its owner and has no mover. Its fuse
      * still runs: 0x8004A3DC subtracts dt before the state dispatch. */

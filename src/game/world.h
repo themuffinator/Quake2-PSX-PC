@@ -535,7 +535,6 @@ typedef struct q2_world_stats {
 typedef struct q2_world_packet_slot {
     u32 node;
     u16 block[2];
-    u16 tpage[63]; /* fixed when the paired parent packets are constructed */
     u8 view, blocks;
     bool allocated, node_seen, prepared;
 } q2_world_packet_slot;
@@ -580,7 +579,10 @@ typedef struct q2_world_render {
     u16 packet_pending[Q2_WORLD_PACKET_BLOCKS];
     u8 packet_dir_free[Q2_WORLD_PACKET_DIRS];
     u8 packet_quota, packet_remaining;
+    u32 last_touched_node;
+    bool has_touched_node;
     q2_world_packet_slot packet_slot[Q2_WORLD_PACKET_DIRS];
+    u16 packet_tpage[Q2_WORLD_PACKET_DIRS][63]; /* fixed when parent packets are constructed */
 } q2_world_render;
 
 /* Pages at ABR 0, subdivision off. */

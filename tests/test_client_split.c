@@ -140,6 +140,32 @@ static void test_single_player_controller(void)
     client_input_simulated(c, 1.0f/20.0f);
     CHECK(!(c->pad.buttons & Q2_PAD_L1) && !c->pad.ly && !c->pad.rx);
     CHECK(c->primary_pad_id == 0);
+    /* Disconnected slot zeroes caller axes; trigger hysteresis avoids chatter. */
+    {
+        q2_pad_state axes = { .lx = 42, .ly = -42, .rx = 17, .ry = -17 };
+        CHECK(q2_gamepads_read(&c->gamepads, 1, Q2_PAD_STYLE_RIGHT_STICK, &axes) == 0);
+        CHECK(axes.lx == 0 && axes.ly == 0 && axes.rx == 0 && axes.ry == 0);
+        c->gamepads.id[1] = 202;
+        memset(&e, 0, sizeof(e));
+        e.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
+        e.gaxis.which = 202;
+        e.gaxis.axis = SDL_GAMEPAD_AXIS_RIGHT_TRIGGER;
+        e.gaxis.value = 9000;
+        CHECK(q2_gamepads_event(&c->gamepads, &e) == 1);
+        CHECK(!(c->gamepads.held[1] & Q2_PAD_R2));
+        e.gaxis.value = 11000;
+        CHECK(q2_gamepads_event(&c->gamepads, &e) == 1);
+        CHECK((c->gamepads.held[1] & Q2_PAD_R2) != 0);
+        CHECK((c->gamepads.menu_pressed[1] & Q2_PAD_R2) != 0);
+        CHECK(c->gamepads.prompt_id == 202);
+        /* Staying inside hysteresis band (6144..10240) keeps trigger held. */
+        e.gaxis.value = 8000;
+        CHECK(q2_gamepads_event(&c->gamepads, &e) == 1);
+        CHECK((c->gamepads.held[1] & Q2_PAD_R2) != 0);
+        e.gaxis.value = 5000;
+        CHECK(q2_gamepads_event(&c->gamepads, &e) == 1);
+        CHECK(!(c->gamepads.held[1] & Q2_PAD_R2));
+    }
     release_fixture(c);
 }
 

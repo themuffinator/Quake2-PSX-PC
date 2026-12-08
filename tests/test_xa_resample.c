@@ -67,6 +67,15 @@ int main(void)
     CHECK(q2_xa_resample_sector(NULL, input, output, 2352) == 0);
     CHECK(q2_xa_resample_sector(&r, NULL, output, 2352) == 0);
     CHECK(q2_xa_resample_sector(&r, input, NULL, 2352) == 0);
+    {
+        q2_xa_resampler bad = r;
+        bad.phase = 7;
+        CHECK(q2_xa_resample_sector(&bad, input, output, 2352) == 0);
+    }
+    CHECK(q2_xa_cd_volume_step(32765, 32767) == 32767);
+    CHECK(q2_xa_cd_volume_step(-32766, -32768) == -32768);
+    CHECK(q2_xa_cd_volume_step(32767, 32767) == 32767);
+    CHECK(q2_xa_cd_volume_step(-32768, -32768) == -32768);
     q2_xa_resampler_reset(&r);
     memset(input, 0, sizeof(input));
     CHECK(q2_xa_resample_sector(&r, input, output, 2352) == 2352);

@@ -603,6 +603,7 @@ typedef struct q2_sim {
      */
     s8                   hand_expiry_proj[Q2_SIM_MAX_PLAYERS];
     bool                 hand_expiry_reset[Q2_SIM_MAX_PLAYERS];
+    bool                 bfg_launch_sound[Q2_SIM_MAX_PLAYERS];
 
     /*
      * Hold the missiles and the particles for q2_sim_missiles_late. QuakeLoop
@@ -932,6 +933,7 @@ typedef struct q2_sim {
     q2_bump_ref     bump_next[Q2_BUMP_LIST_MAX];
     u32             bump_next_count;
     q2_bump_ref     bump_read[Q2_BUMP_LIST_MAX];  /* parallel to `bodies` */
+    bool            bump_swapped;                 /* swapped ahead of q2_sim_tick */
 
     /* What the owner registered, kept so the rebuild can copy it. Borrowed. */
     const q2_move_body *extra_bodies;
@@ -1091,7 +1093,9 @@ typedef struct q2_sim {
      * world to take: [0] the body and the guns (types 0 and 1), [1] impacts
      * (type 2). The console re-places one noise entity per pair on every call,
      * so the last request of a tick is the one that stands. Never raised in
-     * multiplayer, where PlayerNoise and DoNoise return at once (0x800AEBCC).
+     * multiplayer, where DoNoise returns at once on LevelIsMultiPlayer
+     * (0x800AEBCC); PlayerNoise itself (0x80062BF4) tests id's unwritten
+     * `deathmatch->value` (0x800AECFC), which is always 0.
      */
     struct {
         bool pending;
@@ -1667,10 +1671,21 @@ void q2_sim_movers_update(q2_sim *sim, const q2_mover_set *set);
  * the damage as a separate entry because one mover can own several boxes and
  * retail damages only after its whole attempted move has rolled back.
  */
+typedef struct q2_sim_push_save {
+    s32 pos[3];
+    s32 node;
+} q2_sim_push_save;
+
 bool q2_sim_mover_push(q2_sim *sim, const s32 step[3]);
+bool q2_sim_mover_push_player(q2_sim *sim, int player, const s32 step[3],
+                              q2_sim_push_save *saved);
+void q2_sim_mover_restore_player(q2_sim *sim, int player,
+                                 const q2_sim_push_save *saved);
 
 #define Q2_MOVER_CRUSH_DAMAGE 30
 q2_damage_result q2_sim_mover_crush(q2_sim *sim);
+q2_damage_result q2_sim_mover_crush_player(q2_sim *sim, int player);
+q2_damage_result q2_sim_mover_crush_actor(q2_sim *sim, q2_actor *victim);
 
 /*
  * Attach the map's trigger volumes and event script.
@@ -2133,6 +2148,15 @@ void q2_sim_set_targets(q2_sim *sim, q2_actor **targets, u32 count);
 void q2_sim_set_bodies(q2_sim *sim, const q2_move_body *bodies, u32 count);
 
 /*
+ * InitialiseBumpListFrame (0x8005525C): swap `bump_next` into the readable
+ * `bodies` half once per frame. Callers that run moving solid boxes before
+ * `q2_sim_tick` (as ChrisInitEveryFrame at 0x800704D8 runs ahead of
+ * ProcessObjects and MoveModels) call this first; `q2_sim_tick` skips a second
+ * swap for that frame.
+ */
+void q2_sim_bump_swap(q2_sim *sim);
+
+/*
  * AddCreToNextBumpList (0x800552B4): put body `id` on THIS frame's list, which
  * the queries read from the next frame on. `slot` is the object slot the body
  * holds (-1 for none). Past 32 entries the append is dropped, as the
@@ -2152,8 +2176,9 @@ void q2_sim_body_refresh(q2_sim *sim, const q2_move_body *body);
 
 /*
  * The actor behind each registered body, indexed by its handle. Once set,
- * every hitscan and the autoaim take their candidates from the frame's list
- * (q2_sim_bump_actors) rather than from `q2_sim_set_targets`.
+ * every hitscan, autoaim, projectile sweep, PointHit and BFG beam search takes
+ * its candidates from the frame's list (q2_sim_bump_actors) rather than from
+ * `q2_sim_set_targets`.
  */
 void q2_sim_set_body_actors(q2_sim *sim, q2_actor *const *actors, u32 count);
 
@@ -2163,9 +2188,13 @@ void q2_sim_set_body_actors(q2_sim *sim, q2_actor *const *actors, u32 count);
  * NULL to use `combat.self`) or that player's parked actor, a creature's is its
  * registered actor, and a stale entry whose record has not been handed out
  * again is a copy of the actor as it was freed. Returns the count, or -1 when
- * no actors are registered.
+ * no actors are registered. `ids`, when non-NULL, receives each entry's stable
+ * body id (`-2 - player_slot` for players, creature index >= 0, or -1 for a
+ * freed ghost copy).
  */
 s32 q2_sim_bump_actors(q2_sim *sim, q2_actor *player, q2_actor **out, u32 cap);
+s32 q2_sim_bump_actors_ids(q2_sim *sim, q2_actor *player, q2_actor **out,
+                           s32 *ids, u32 cap);
 
 /* Reset the combat state to a freshly spawned player: the blaster, no other
  * weapon, an empty projectile list. Called by q2_sim_init. */
@@ -2265,6 +2294,27 @@ bool q2_sim_take_hand_expiry_reset(q2_sim *sim, int player);
  * through KillModel with no blast (0x8004A398..0x8004A3D4, 0x8004A96C).
  * Returns whether there was one to remove. */
 bool q2_sim_hand_grenade_dead(q2_sim *sim);
+
+typedef enum q2_bfg_update {
+    Q2_BFG_NONE = 0,
+    Q2_BFG_WINDUP,
+    Q2_BFG_READY,
+    Q2_BFG_LAUNCHED,
+    Q2_BFG_CANCELLED
+} q2_bfg_update;
+
+/*
+ * PrimaryBFG states 1 and 2 (0x8004B2B4..0x8004B7E8): state 1 waits for the
+ * view weapon's fire animation to reach frame 6 (0x8004B358), switches to
+ * state 2, and launches on the next tick — revealing the blast, computing the
+ * muzzle from 0x800AE9AC ({75,100,300}), checking PrimaryColl (0x80045088),
+ * spending 50 cells unless infinite ammo is active, applying the -91 / random
+ * roll / +150-tick view kick, and queueing wep_bfg__f1y. If the owner dies
+ * before state 3, the entity is freed silently with no ammo spend or kick.
+ */
+q2_bfg_update q2_sim_bfg_update(q2_sim *sim, u32 vm_frame, bool vm_firing);
+bool q2_sim_take_bfg_launch_sound(q2_sim *sim, int player);
+bool q2_sim_bfg_dead(q2_sim *sim);
 
 /*
  * The rail's spiral from `start` to `end` (q2_fx_rail_trail), turned by the

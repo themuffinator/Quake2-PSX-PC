@@ -10,6 +10,7 @@
  * is what is pinned here.
  */
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "scene.h"
@@ -809,6 +810,48 @@ static void test_retail_subdivision(void)
     psx_ot_free(&ot);
 }
 
+static void test_move_zone_preserves_closed(void)
+{
+    static const char *const mandatory[12] = {
+        "Events", "Scene", "CastList", "MapNames", "SpaceLights", "SortData",
+        "MapMod", "Points", "PrimaryColl", "SecondaryCol", "PrimaryRemap",
+        "AreaConx"
+    };
+    const u32 dir_bytes = 13u * 16u;
+    q2_buf buf = {0};
+    q2_world_zone src = {0}, dst = {0};
+    u8 closed[4] = { 0, 1, 0, 1 };
+    u8 hidden[4] = { 1, 0, 0, 0 };
+    u32 i;
+
+    puts("\nmove_zone preserves door-closure mask");
+    buf.data = (u8 *)calloc(1, dir_bytes);
+    buf.size = dir_bytes;
+    check(buf.data != NULL, "allocate minimal ZONE.DAT buffer");
+    if (!buf.data)
+        return;
+    for (i = 0; i < 12; i++) {
+        memcpy(buf.data + i * 16u, mandatory[i], strlen(mandatory[i]));
+        q2_wr_u32(buf.data + i * 16u + 12u, dir_bytes);
+    }
+    q2_wr_u32(buf.data + 12u * 16u + 12u, dir_bytes);
+    check(q2_zone_open(&src.zone, &buf) == Q2_OK,
+          "open minimal ZONE.DAT");
+    src.node_hidden = hidden;
+    src.node_hidden_count = 4;
+    src.node_closed = closed;
+    src.node_closed_count = 4;
+    check(q2_world_move_zone(&dst, &src) == Q2_OK,
+          "moving a valid zone succeeds");
+    check(dst.node_hidden == hidden && dst.node_hidden_count == 4,
+          "move_zone preserves node_hidden");
+    check(dst.node_closed == closed && dst.node_closed_count == 4,
+          "move_zone preserves node_closed");
+    check(src.node_closed == NULL && src.node_closed_count == 0,
+          "move_zone clears source");
+    q2_world_free_zone(&dst);
+}
+
 int main(void)
 {
     puts("world quad gates");
@@ -823,6 +866,7 @@ int main(void)
     test_model_part_force_draw();
     test_mobile_light_repaints_the_world();
     test_retail_subdivision();
+    test_move_zone_preserves_closed();
 
     printf("\n%d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;

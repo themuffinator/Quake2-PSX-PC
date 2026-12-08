@@ -352,14 +352,37 @@ static bool sim_timed_resolve(void *user, const q2_fx_timed_beam *t,
     if (!p->in_use || p->kind != Q2_PROJ_BFG)
         return false;
 
-    list  = sim->world_targets ? sim->world_targets : sim->combat.targets;
-    count = sim->world_targets ? sim->world_target_count
-                               : sim->combat.target_count;
-    if (t->target < 0 || (u32)t->target >= count)
-        return false;
-    a = list ? list[t->target] : NULL;
-    if (!a)
-        return false;
+    if (sim->body_actors) {
+        if (t->target <= -2) {
+            int slot = (int)(-t->target - 2);
+            if (slot >= Q2_SIM_MAX_PLAYERS)
+                return false;
+            a = slot == sim->cur_player ? &sim->combat.self
+                                        : &sim->pcombat[slot].self;
+            for (k = 0; k < 3; k++)
+                from[k] = p->pos[k];
+            to[0] = sim->player[slot].pos[0];
+            to[1] = q2_sim_origin_y(sim->player[slot].pos[1]) +
+                    (572 - (s32)a->height) / 2;
+            to[2] = sim->player[slot].pos[2];
+            *area = (s16)fx_area_resolve(sim, 0, from);
+            return true;
+        }
+        if (t->target < 0 || (u32)t->target >= sim->body_actor_count)
+            return false;
+        a = sim->body_actors[t->target];
+        if (!a || a->absent)
+            return false;
+    } else {
+        list  = sim->world_targets ? sim->world_targets : sim->combat.targets;
+        count = sim->world_targets ? sim->world_target_count
+                                   : sim->combat.target_count;
+        if (t->target < 0 || (u32)t->target >= count)
+            return false;
+        a = list ? list[t->target] : NULL;
+        if (!a)
+            return false;
+    }
 
     for (k = 0; k < 3; k++)
         from[k] = p->pos[k];
@@ -855,8 +878,8 @@ void q2_sim_set_body_actors(q2_sim *sim, q2_actor *const *actors, u32 count)
     sim->body_actor_count = actors ? count : 0;
 }
 
-s32 q2_sim_bump_actors(q2_sim *sim, q2_actor *player, q2_actor **out,
-                       u32 cap)
+s32 q2_sim_bump_actors_ids(q2_sim *sim, q2_actor *player, q2_actor **out,
+                           s32 *ids, u32 cap)
 {
     u32 i, n = 0, ghosts = 0;
 
@@ -867,6 +890,7 @@ s32 q2_sim_bump_actors(q2_sim *sim, q2_actor *player, q2_actor **out,
         const q2_move_body *b = &sim->bodies[i];
         const q2_bump_ref  *r = &sim->bump_read[i];
         q2_actor *a = NULL;
+        s32 id = b->id;
 
         /* Handed out again since its append (sim.c, sim_bump_ref_valid). */
         if (!b->listed ||
@@ -898,14 +922,24 @@ s32 q2_sim_bump_actors(q2_sim *sim, q2_actor *player, q2_actor **out,
                 *g = *a;
                 g->absent = false;
                 a = g;
+                id = -1;
             } else if (a && a->absent) {
                 a = NULL;
             }
         }
-        if (a)
+        if (a) {
+            if (ids)
+                ids[n] = id;
             out[n++] = a;
+        }
     }
     return (s32)n;
+}
+
+s32 q2_sim_bump_actors(q2_sim *sim, q2_actor *player, q2_actor **out,
+                       u32 cap)
+{
+    return q2_sim_bump_actors_ids(sim, player, out, NULL, cap);
 }
 
 int q2_sim_weapon_after_pickup(const q2_sim *sim, const q2_inventory *inv,
@@ -1044,7 +1078,7 @@ bool q2_sim_autoselect_weapon(q2_sim *sim)
  *   - `deathmatch` never left false, so the railgun's 150 (0x8004D5D8) was
  *     unreachable and the -3072 rocket-jump ceiling was applied inside
  *     deathmatch, where 0x800580E8 does not apply it. The armour bias does not
- *     read it: the deathmatch word 0x800AEBCC is loaded at 0x80057DA8 for the
+ *     read it: LevelIsMultiPlayer (0x800AEBCC) is loaded at 0x80057DA8 for the
  *     killer byte and at 0x800580D0 for that ceiling (tested at 0x800580E0),
  *     while the bias's own load, 0x80057C10, is the skill halfword above.
  *
@@ -1390,6 +1424,9 @@ q2_fire_result_v2 q2_sim_fire(q2_sim *sim)
                               sim ? sim->combat.chaingun_bullets : 0);
 }
 
+static void proj_slot_release(q2_sim *sim, u32 index);
+static bool bfg_launch_state2(q2_sim *sim, u32 index);
+
 q2_fire_result_v2 q2_sim_fire_weapon(q2_sim *sim, int weapon_id,
                                     int chaingun_bullets)
 {
@@ -1584,7 +1621,8 @@ q2_fire_result_v2 q2_sim_fire_weapon(q2_sim *sim, int weapon_id,
 
             /* FindNewSpaceFromOld's cell (0x80055020; see clip_muzzle): the
              * walk's end, not a lookup of the point it was born at. */
-            if (lp->kind != Q2_PROJ_HAND_GRENADE && spawn_node >= 0)
+            if (lp->kind != Q2_PROJ_HAND_GRENADE &&
+                lp->kind != Q2_PROJ_BFG && spawn_node >= 0)
                 lp->node = spawn_node;
 
             /* Grenade3's fuse is a countdown at +0xF4 that its think spends
@@ -1597,7 +1635,9 @@ q2_fire_result_v2 q2_sim_fire_weapon(q2_sim *sim, int weapon_id,
 
             /* The attitude its model is drawn with: the player's yaw for a
              * rocket, three of the same rand()s the shot drew for a grenade
-             * (projectile.h). */
+             * (projectile.h). Player BFG spawns hidden in state 1 (windup) and
+             * commits its muzzle, attitude, velocity, ammo, kick and Spin
+             * animation in PrimaryBFG state 2 after view-model frame 6. */
             if (lp->kind == Q2_PROJ_ROCKET) {
                 q2_projectile_aim_rocket(lp, sim->player[sim->cur_player].yaw);
             } else if (lp->kind == Q2_PROJ_GRENADE) {
@@ -1607,20 +1647,8 @@ q2_fire_result_v2 q2_sim_fire_weapon(q2_sim *sim, int weapon_id,
 
                 q2_projectile_set_attitude(lp, r0, r1, r2);
             } else if (lp->kind == Q2_PROJ_BFG) {
-                const q2_player *pl = &sim->player[sim->cur_player];
-                q2_model mdl;
-                q2_model_move mv;
-                s32 bfg = sim->model_bank
-                        ? q2_model_bank_find(sim->model_bank, "BFGBlast")
-                        : -1;
-
-                q2_projectile_set_attitude(lp, -pl->pitch, -pl->yaw,
-                                           pl->roll);
-                if (bfg >= 0 &&
-                    q2_model_get(sim->model_bank, (u32)bfg, &mdl) == Q2_OK &&
-                    q2_model_move_by_name(&mdl, "Spin", &mv))
-                    q2_projectile_spin_bfg(lp, (s32)mv.start * 5,
-                                           (s32)mv.end * 5);
+                lp->node   = Q2_PROJ_NODE_BFG_WINDUP;
+                lp->vel[0] = lp->vel[1] = lp->vel[2] = 0;
             }
         }
         if (launched < 0) {
@@ -1638,9 +1666,9 @@ q2_fire_result_v2 q2_sim_fire_weapon(q2_sim *sim, int weapon_id,
              * wrong to lose a rocket to it.
             */
             q2_sim_proj_scan.dropped_full++;
-            /* Grenade3 has only been primed here; its ammo is not charged
-             * until the 411 release crossing, so there is nothing to refund. */
-            if (r.kind != Q2_FK_HAND_GRENADE)
+            /* Grenade3 and BFGBlast defer ammo deduction until release /
+             * state 2, so there is nothing to refund on allocation failure. */
+            if (r.kind != Q2_FK_HAND_GRENADE && r.kind != Q2_FK_BFG)
                 q2_weapon_refund(&sim->combat.inv, weapon_id);
             sim->combat.next_fire = prev_next_fire;
             r.fired = false;
@@ -1658,6 +1686,17 @@ q2_fire_result_v2 q2_sim_fire_weapon(q2_sim *sim, int weapon_id,
                 r.sound = Q2_WSND_HANDGREN_THROW;
                 sim->combat.last_shot = r;
             }
+        } else if (r.kind == Q2_FK_BFG && sim->fire_from_input) {
+            /* Offline harnesses with no view-model timeline launch the BFG
+             * immediately via PrimaryBFG state 2. */
+            if (bfg_launch_state2(sim, (u32)launched)) {
+                r.sound = Q2_WSND_BFG;
+                sim->bfg_launch_sound[sim->cur_player] = false;
+            } else {
+                proj_slot_release(sim, (u32)launched);
+                r.fired = false;
+            }
+            sim->combat.last_shot = r;
         }
         break;
     }
@@ -2159,22 +2198,44 @@ static q2_actor *proj_attacker(q2_sim *sim, const q2_projectile *p)
     return p->shooter ? p->shooter : attacker_for(sim, p->owner);
 }
 
+q2_damage_result q2_sim_mover_crush_actor(q2_sim *sim, q2_actor *victim)
+{
+    q2_damage_result r;
+
+    memset(&r, 0, sizeof(r));
+    if (!sim || !victim)
+        return r;
+    sync_rules(sim);
+    return q2_combat_damage(NULL, victim, Q2_MOVER_CRUSH_DAMAGE,
+                            Q2_MOD_CRUSH, NULL, &sim->combat.rules);
+}
+
 /*
- * The published world list is authoritative when present. In single player,
- * combat.targets normally contains only creatures, so append the player once.
- * Owner exclusion belongs to the query, not this list: a released grenade can
- * return to its shooter. player_damage_begin has placed the actor at its
- * native entity origin. The client publishes at most 96 actors; this caller's
- * buffer also accommodates the 128-actor simulation fixture plus the player.
+ * Bolt sweep (0x80047DB4), BFG sweep (0x8004BA88), CreCollideAsPointFunc
+ * (0x80046A84) and PointHit (0x80050884) all walk the frame's actor list at
+ * 0x800B2B90..0x800B2B98. Use it whenever body actors are registered; offline
+ * harnesses without registered bodies fall back to world_targets /
+ * combat.targets with the player appended once.
  */
 static q2_actor **proj_targets(q2_sim *sim, q2_actor **buf, u32 cap,
-                               u32 *count)
+                               u32 *count, bool *from_bump)
 {
-    q2_actor **list = sim->world_targets ? sim->world_targets
-                                         : sim->combat.targets;
-    u32 n = sim->world_targets ? sim->world_target_count
-                               : sim->combat.target_count;
-    u32 i;
+    s32 bn = q2_sim_bump_actors(sim, NULL, buf, cap);
+    q2_actor **list;
+    u32 n, i;
+
+    if (bn >= 0) {
+        *count = (u32)bn;
+        if (from_bump)
+            *from_bump = true;
+        return buf;
+    }
+    if (from_bump)
+        *from_bump = false;
+
+    list = sim->world_targets ? sim->world_targets : sim->combat.targets;
+    n    = sim->world_targets ? sim->world_target_count
+                              : sim->combat.target_count;
 
     if (sim->world_targets || !sim->combat.self.takedamage || n >= cap) {
         *count = n;
@@ -2357,6 +2418,197 @@ bool q2_sim_hand_grenade_dead(q2_sim *sim)
     (void)q2_projectile_expire(&sim->combat.projectiles, (u32)index);
     proj_slot_release(sim, (u32)index);
     return true;
+}
+
+static bool bfg_owner_dead(const q2_sim *sim, s32 owner)
+{
+    const q2_player *pl;
+    const q2_inventory *inv;
+
+    if (!sim || owner < 0 || owner >= Q2_SIM_MAX_PLAYERS)
+        return true;
+    pl  = &sim->player[owner];
+    inv = owner == sim->cur_player ? &sim->combat.inv
+                                   : &sim->pcombat[owner].inv;
+    return inv->health <= 0 ||
+           (pl->ent2_flags & Q2_ENT2_DEAD) != 0 ||
+           pl->motion != Q2_PLAYER_MOTION_LIVE;
+}
+
+/*
+ * PrimaryBFG state 2 (0x8004B370..0x8004B7E8): reveal the blast, place it at
+ * the rotated 0x800AE9AC ({75,100,300}) muzzle, resolve its PrimaryColl cell
+ * (FindNewSpaceFromOld 0x80055020) and check hull clearance (0x80045088),
+ * rotate {0,0,768} by the owner's view angles, start the "Spin" move on
+ * BFGBlast, queue wep_bfg__f1y, spend 50 cells unless infinite ammo is active,
+ * and apply the native view kick (pitch -91, random roll / 5, +150 ticks).
+ */
+static bool bfg_launch_state2(q2_sim *sim, u32 index)
+{
+    const q2_weapon_tables *tab = q2_weapon_tables_builtin();
+    q2_projectile *p;
+    q2_player *pl;
+    q2_inventory *inv;
+    s32 owner;
+    s32 eye[3], muzzle[3], va[3];
+    s16 rot[3][3], fwd[3];
+    s32 spawn_node = Q2_PROJ_NODE_UNKNOWN;
+
+    if (!sim || index >= Q2_PROJ_MAX)
+        return false;
+    p = &sim->combat.projectiles.p[index];
+    if (!p->in_use || p->kind != Q2_PROJ_BFG)
+        return false;
+    owner = p->owner;
+    if (bfg_owner_dead(sim, owner)) {
+        (void)q2_projectile_expire(&sim->combat.projectiles, index);
+        return false;
+    }
+
+    pl  = &sim->player[owner];
+    inv = owner == sim->cur_player ? &sim->combat.inv
+                                   : &sim->pcombat[owner].inv;
+
+    /* 0x8004B3BC..0x8004B434: RotateS(entity+0x2C0, {75,-100,300}) from eye. */
+    q2_sim_player_eye(sim, owner, eye);
+    q2_weapon_muzzle_origin(tab->muzzle[Q2_WID_BFG], eye,
+                            pl->yaw, pl->pitch, pl->roll, muzzle);
+
+    /* 0x8004B438..0x8004B458: FindNewSpaceFromOld into PrimaryColl. */
+    if (sim->coll_primary_ready) {
+        s32 from[3], end[3], node = Q2_PROJ_NODE_UNKNOWN;
+        from[0] = pl->pos[0];
+        from[1] = q2_sim_origin_y(pl->pos[1]);
+        from[2] = pl->pos[2];
+        (void)q2_coll_move(&sim->coll_primary, from, muzzle, -1, end, &node);
+        spawn_node = node;
+    }
+
+    /* 0x8004B54C..0x8004B600: RotMatrix of client view angles, RotateS({0,0,768}). */
+    q2_sim_player_view_angles(sim, owner, va);
+    q2_rotation_euler(rot, -va[0], va[1], va[2]);
+    fwd[0] = rot[0][2];
+    fwd[1] = rot[1][2];
+    fwd[2] = rot[2][2];
+
+    /* 0x8004B660 -> 0x80045088: muzzle must sit inside a PrimaryColl cell,
+     * else KillModel without spending cells, kicking or playing sound. */
+    if (sim->coll_primary_ready) {
+        s32 checked = q2_coll_find_node(&sim->coll_primary, muzzle,
+                                        spawn_node, true);
+        if (checked < 0) {
+            (void)q2_projectile_expire(&sim->combat.projectiles, index);
+            return false;
+        }
+        spawn_node = checked;
+    }
+
+    q2_projectile_bfg_commit(p, muzzle, fwd, spawn_node, sim->level_time);
+    q2_projectile_set_attitude(p, -va[0], va[1], va[2]);
+
+    /* 0x8004B674..0x8004B72C: start "Spin" on BFGBlast (s2). */
+    if (sim->model_bank) {
+        q2_model mdl;
+        q2_model_move mv;
+        s32 bfg = q2_model_bank_find(sim->model_bank, "BFGBlast");
+        if (bfg >= 0 &&
+            q2_model_get(sim->model_bank, (u32)bfg, &mdl) == Q2_OK &&
+            q2_model_move_by_name(&mdl, "Spin", &mv))
+            q2_projectile_spin_bfg(p, (s32)mv.start * 5, (s32)mv.end * 5);
+    }
+
+    /* 0x8004B740..0x8004B754: wep_bfg__f1y. */
+    sim->bfg_launch_sound[owner] = true;
+
+    /* 0x8004B770..0x8004B790: spend 50 cells unless infinite ammo (bit 0). */
+    if (!(sim->cheats & 1u)) {
+        s32 need = tab->ammo_per_shot[Q2_WID_BFG];
+        inv->ammo[Q2_AMMO_CELLS] = inv->ammo[Q2_AMMO_CELLS] >= need
+                                   ? (s16)(inv->ammo[Q2_AMMO_CELLS] - need) : 0;
+    }
+
+    /* 0x8004B794..0x8004B7E0: view kick pitch -91, random roll / 5, +150 ticks. */
+    {
+        s32 rv = (q2_rng_next(&sim->combat.rng) & 0x7FFF) - 16384;
+        s32 roll = ((s32)((u32)rv << 4) >> 12) / 5;
+        pl->kick[0] = Q2_BFG_KICK_PITCH;
+        pl->kick[2] = (s16)roll;
+        pl->kick_time = sim->level_time + Q2_BFG_KICK_TIME;
+        if (owner == sim->cur_player) {
+            sim->combat.kick[0] = pl->kick[0];
+            sim->combat.kick[2] = pl->kick[2];
+        } else {
+            sim->pcombat[owner].kick[0] = pl->kick[0];
+            sim->pcombat[owner].kick[2] = pl->kick[2];
+        }
+    }
+
+    return true;
+}
+
+bool q2_sim_bfg_dead(q2_sim *sim)
+{
+    s32 index;
+
+    if (!sim)
+        return false;
+    index = q2_projectile_bfg_pending_index(&sim->combat.projectiles,
+                                            sim->cur_player);
+    if (index < 0)
+        return false;
+    (void)q2_projectile_expire(&sim->combat.projectiles, (u32)index);
+    proj_slot_release(sim, (u32)index);
+    return true;
+}
+
+bool q2_sim_take_bfg_launch_sound(q2_sim *sim, int player)
+{
+    bool pending;
+
+    if (!sim || player < 0 || player >= Q2_SIM_MAX_PLAYERS)
+        return false;
+    pending = sim->bfg_launch_sound[player];
+    sim->bfg_launch_sound[player] = false;
+    return pending;
+}
+
+q2_bfg_update q2_sim_bfg_update(q2_sim *sim, u32 vm_frame, bool vm_firing)
+{
+    s32 index;
+    q2_projectile *p;
+
+    if (!sim)
+        return Q2_BFG_NONE;
+    index = q2_projectile_bfg_pending_index(&sim->combat.projectiles,
+                                            sim->cur_player);
+    if (index < 0)
+        return Q2_BFG_NONE;
+    p = &sim->combat.projectiles.p[index];
+
+    if (bfg_owner_dead(sim, p->owner)) {
+        (void)q2_projectile_expire(&sim->combat.projectiles, (u32)index);
+        proj_slot_release(sim, (u32)index);
+        return Q2_BFG_CANCELLED;
+    }
+
+    if (p->node == Q2_PROJ_NODE_BFG_WINDUP) {
+        /* 0x8004B358..0x8004B36C: frame 6 switches to state 2 for next tick. */
+        if (vm_firing && vm_frame == 6u) {
+            p->node = Q2_PROJ_NODE_BFG_READY;
+            return Q2_BFG_READY;
+        }
+        return Q2_BFG_WINDUP;
+    }
+
+    /* State 2 fallback for view-weapon-only harnesses that do not run
+     * proj_think between animation steps. */
+    if (p->node == Q2_PROJ_NODE_BFG_READY) {
+        if (bfg_launch_state2(sim, (u32)index))
+            return Q2_BFG_LAUNCHED;
+        proj_slot_release(sim, (u32)index);
+        return Q2_BFG_CANCELLED;
+    }
+    return Q2_BFG_NONE;
 }
 
 bool q2_sim_take_hand_expiry_reset(q2_sim *sim, int player)
@@ -2791,11 +3043,14 @@ static void grenade_fuse(q2_sim *sim, u32 index)
     s32 where[3];
     q2_actor *candidates[Q2_SIM_CRE_HITSCAN_MAX + 1];
     u32 count;
+    bool from_bump = false;
     q2_actor **targets = proj_targets(sim, candidates,
-                                      (u32)Q2PSX_ARRAY_COUNT(candidates), &count);
+                                      (u32)Q2PSX_ARRAY_COUNT(candidates),
+                                      &count, &from_bump);
     memcpy(where, p->pos, sizeof(where));
     q2_sim_proj_scan.expired++;
-    projectile_owner_splash(sim, p, where, targets, count);
+    if (!from_bump)
+        projectile_owner_splash(sim, p, where, targets, count);
     q2_projectile_detonate_traced(&sim->combat.projectiles, index,
                                   proj_attacker(sim, p), targets, count,
                                   &sim->combat.rules, splash_clear, sim);
@@ -3027,6 +3282,22 @@ static void proj_think(q2_sim *sim, u32 i)
     if (!p->in_use)
         return;
 
+    /* PrimaryBFG states 1 and 2 (0x8004B2B4..0x8004B7E8): owner death cancels
+     * silently; state 1 waits for view-model frame 6; state 2 launches and
+     * falls straight through into state 3 flight on the same tick. */
+    if (p->kind == Q2_PROJ_BFG &&
+        (p->node == Q2_PROJ_NODE_BFG_WINDUP ||
+         p->node == Q2_PROJ_NODE_BFG_READY)) {
+        if (bfg_owner_dead(sim, p->owner)) {
+            q2_projectile_expire(&sim->combat.projectiles, i);
+            return;
+        }
+        if (p->node == Q2_PROJ_NODE_BFG_WINDUP)
+            return;
+        if (!bfg_launch_state2(sim, i))
+            return;
+    }
+
     q2_sim_proj_scan.stepped++;
     held = (p->kind == Q2_PROJ_HAND_GRENADE &&
             p->node == Q2_PROJ_NODE_HELD);
@@ -3123,12 +3394,18 @@ static void proj_think(q2_sim *sim, u32 i)
      * through walls.
      */
     if (p->kind == Q2_PROJ_BFG) {
-        q2_actor **list  = sim->world_targets ? sim->world_targets
-                                              : sim->combat.targets;
-        u32        count = sim->world_targets ? sim->world_target_count
-                                              : sim->combat.target_count;
+        q2_actor  *bump_cand[Q2_BUMP_LIST_MAX];
+        s32        bump_ids[Q2_BUMP_LIST_MAX];
+        s32        bn = q2_sim_bump_actors_ids(sim, NULL, bump_cand, bump_ids,
+                                               Q2_BUMP_LIST_MAX);
+        q2_actor **list  = bn >= 0 ? bump_cand
+                                   : (sim->world_targets ? sim->world_targets
+                                                         : sim->combat.targets);
+        u32        count = bn >= 0 ? (u32)bn
+                                   : (sim->world_targets ? sim->world_target_count
+                                                         : sim->combat.target_count);
         const q2_actor *parked_self = &sim->pcombat[sim->cur_player].self;
-        q2_actor *owner = attacker_for(sim, p->owner);
+        q2_actor *owner = proj_attacker(sim, p);
         /* 0x80049DE8 `lw 0x800AEBCC` then 0x80049E10 `addiu a2, zero, 5`
          * against 0x80049E28's 10 — read from the port's own stand-in for
          * that global rather than from the rules copy, as the console reads
@@ -3151,12 +3428,13 @@ static void proj_think(q2_sim *sim, u32 i)
 
         for (t = 0; t < count; t++) {
             q2_actor *a = list ? list[t] : NULL;
+            s32 target_id = bn >= 0 ? bump_ids[t] : (s32)t;
             s64 dx, dy, dz;
 
             /* 0x80049C54 `beq a1, s3, 0x80049E3C`: the ball never beams or
-             * hurts its own owner. The world list names the live player in
-             * deathmatch, so without this the shooter would scythe himself
-             * for the length of his own shot. */
+             * hurts its own owner. The actor list names the live player and
+             * creatures alike, so without this a shooter would scythe itself
+             * for the length of its own shot. */
             if (!a || a == owner)
                 continue;
 
@@ -3210,7 +3488,7 @@ static void proj_think(q2_sim *sim, u32 i)
              * argument. Resolved from the ball's position here, on each
              * refresh, rather than per submit — see q2_fx_timed_beam.area.
              */
-            if (sim->fx_ready) {
+            if (sim->fx_ready && target_id != -1) {
                 /*
                  * The far end is the target's origin raised to the middle
                  * of its hull: 0x80048D4C..0x80048D74 adds
@@ -3223,7 +3501,7 @@ static void proj_think(q2_sim *sim, u32 i)
                 to[0] = a->origin[0];
                 to[1] = a->origin[1] + (572 - (s32)a->height) / 2;
                 to[2] = a->origin[2];
-                q2_fx_beam_timed(&sim->fx, (s32)i, (s32)t,
+                q2_fx_beam_timed(&sim->fx, (s32)i, target_id,
                                  p->pos, to,
                                  Q2_FX_TIMED_BEAM_RADIUS,
                                  Q2_FX_TIMED_BEAM_STYLE,
@@ -3259,96 +3537,100 @@ static void proj_think(q2_sim *sim, u32 i)
 
     /* The player stops a creature's shot even in god mode; it is the
      * damage that god mode refuses (q2_sim_hurt_player). */
-    hit_list = proj_targets(sim, cand, (u32)Q2PSX_ARRAY_COUNT(cand),
-                            &hit_count);
-
-    hit_index = q2_combat_trace_actors(step.from, step.to, ignore,
-                                       hit_list, hit_count, contact);
-
-    /*
-     * How close it came, whether or not it counted. Measured against the
-     * segment's LINE, so "near but past the end" separates a bolt that is
-     * badly aimed from one that is aimed correctly and simply has not
-     * arrived yet — which a short per-tick step makes the common case.
-     */
     {
-        u32 hi;
-        s64 dl = (s64)dir[0] * dir[0] + (s64)dir[1] * dir[1] +
-                 (s64)dir[2] * dir[2];
+        bool from_bump = false;
+        hit_list = proj_targets(sim, cand, (u32)Q2PSX_ARRAY_COUNT(cand),
+                                &hit_count, &from_bump);
 
-        /* The square is enough to compare; the length is only printed. */
-        q2_sim_proj_scan.seg_len = (s32)dl;
-
-        for (hi = 0; hi < hit_count; hi++) {
-            q2_actor *t = hit_list[hi];
-            s64 along = 0, d2;
-            s64 reach;
-
-            /* Match collision membership, including immune bodies. */
-            if (!t || t == ignore)
-                continue;
-
-            d2 = q2_combat_ray_dist_sq(step.from, dir, t->origin, &along);
-            if (q2_sim_proj_scan.closest_sq == 0 ||
-                d2 < q2_sim_proj_scan.closest_sq) {
-                q2_sim_proj_scan.closest_sq        = d2;
-                q2_sim_proj_scan.closest_origin[0] = t->origin[0];
-                q2_sim_proj_scan.closest_origin[1] = t->origin[1];
-                q2_sim_proj_scan.closest_origin[2] = t->origin[2];
-                q2_sim_proj_scan.closest_from[0]   = step.from[0];
-                q2_sim_proj_scan.closest_from[1]   = step.from[1];
-                q2_sim_proj_scan.closest_from[2]   = step.from[2];
-                q2_sim_proj_scan.closest_owner     = p->owner;
-            }
-
-            reach = (s64)Q2_HITSCAN_RADIUS + t->radius;
-            if (d2 <= reach * reach) {
-                q2_sim_proj_scan.near_miss++;
-                if (along > 4096)
-                    q2_sim_proj_scan.past_end++;
-            }
-        }
-    }
-
-    if (p->kind == Q2_PROJ_BOLT) {
-        bolt_contact_tick(sim, i, &step, attacker, hit_list, hit_count,
-                          hit_index, contact);
-        return;
-    }
-
-    if (hit_index >= 0) {
-        q2_actor *victim = hit_list[hit_index];
-        q2_actor *direct = sim->invulnerable && victim == &sim->combat.self
-                            ? NULL : victim;
-        s32 health_before = victim->health;
-
-        q2_sim_proj_scan.hit++;
-        q2_fx_preset_id fx = fx_for_projectile(p->kind);
-
-        projectile_owner_splash(sim, p, contact, hit_list, hit_count);
-        q2_projectile_impact_traced(&sim->combat.projectiles, i, contact,
-                                    attacker, direct, hit_list, hit_count,
-                                    &sim->combat.rules,
-                                    splash_clear, sim);
+        hit_index = q2_combat_trace_actors(step.from, step.to, ignore,
+                                           hit_list, hit_count, contact);
 
         /*
-         * Two bursts, not three. The projectile's own and the victim's
-         * blood are both real sites; the third used to be 0x800596B0 on the
-         * killing blow, and that address is the ITEM MATERIALISE burst, not
-         * a gib — see the note at fx_hitscan_impact and effect.h. What the
-         * console raises when a body comes apart is the mesh blood spray
-         * (q2_fx_gib_spray) at the head of ThrowGibs, behind 0x8007CEB4,
-         * and that needs a posed model this file does not carry.
+         * How close it came, whether or not it counted. Measured against the
+         * segment's LINE, so "near but past the end" separates a bolt that is
+         * badly aimed from one that is aimed correctly and simply has not
+         * arrived yet — which a short per-tick step makes the common case.
          */
-        (void)fx;
-        proj_burst(sim, p->kind, contact);
-        projectile_explosion(sim, p->kind, contact);
-        /* A grenade or rocket on a body: the damage function and nothing
-         * else (0x80049FBC, 0x8004A904, 0x8004AE14), so no blood either
-         * (JAIL2's attract run, record frame 423). */
-        if (victim->health < health_before && p->kind == Q2_PROJ_BFG)
-            fx_at(sim, Q2_FX_BLOOD, contact);
-        return;
+        {
+            u32 hi;
+            s64 dl = (s64)dir[0] * dir[0] + (s64)dir[1] * dir[1] +
+                     (s64)dir[2] * dir[2];
+
+            /* The square is enough to compare; the length is only printed. */
+            q2_sim_proj_scan.seg_len = (s32)dl;
+
+            for (hi = 0; hi < hit_count; hi++) {
+                q2_actor *t = hit_list[hi];
+                s64 along = 0, d2;
+                s64 reach;
+
+                /* Match collision membership, including immune bodies. */
+                if (!t || t == ignore)
+                    continue;
+
+                d2 = q2_combat_ray_dist_sq(step.from, dir, t->origin, &along);
+                if (q2_sim_proj_scan.closest_sq == 0 ||
+                    d2 < q2_sim_proj_scan.closest_sq) {
+                    q2_sim_proj_scan.closest_sq        = d2;
+                    q2_sim_proj_scan.closest_origin[0] = t->origin[0];
+                    q2_sim_proj_scan.closest_origin[1] = t->origin[1];
+                    q2_sim_proj_scan.closest_origin[2] = t->origin[2];
+                    q2_sim_proj_scan.closest_from[0]   = step.from[0];
+                    q2_sim_proj_scan.closest_from[1]   = step.from[1];
+                    q2_sim_proj_scan.closest_from[2]   = step.from[2];
+                    q2_sim_proj_scan.closest_owner     = p->owner;
+                }
+
+                reach = (s64)Q2_HITSCAN_RADIUS + t->radius;
+                if (d2 <= reach * reach) {
+                    q2_sim_proj_scan.near_miss++;
+                    if (along > 4096)
+                        q2_sim_proj_scan.past_end++;
+                }
+            }
+        }
+
+        if (p->kind == Q2_PROJ_BOLT) {
+            bolt_contact_tick(sim, i, &step, attacker, hit_list, hit_count,
+                              hit_index, contact);
+            return;
+        }
+
+        if (hit_index >= 0) {
+            q2_actor *victim = hit_list[hit_index];
+            q2_actor *direct = sim->invulnerable && victim == &sim->combat.self
+                                ? NULL : victim;
+            s32 health_before = victim->health;
+
+            q2_sim_proj_scan.hit++;
+            q2_fx_preset_id fx = fx_for_projectile(p->kind);
+
+            if (!from_bump)
+                projectile_owner_splash(sim, p, contact, hit_list, hit_count);
+            q2_projectile_impact_traced(&sim->combat.projectiles, i, contact,
+                                        attacker, direct, hit_list, hit_count,
+                                        &sim->combat.rules,
+                                        splash_clear, sim);
+
+            /*
+             * Two bursts, not three. The projectile's own and the victim's
+             * blood are both real sites; the third used to be 0x800596B0 on the
+             * killing blow, and that address is the ITEM MATERIALISE burst, not
+             * a gib — see the note at fx_hitscan_impact and effect.h. What the
+             * console raises when a body comes apart is the mesh blood spray
+             * (q2_fx_gib_spray) at the head of ThrowGibs, behind 0x8007CEB4,
+             * and that needs a posed model this file does not carry.
+             */
+            (void)fx;
+            proj_burst(sim, p->kind, contact);
+            projectile_explosion(sim, p->kind, contact);
+            /* A grenade or rocket on a body: the damage function and nothing
+             * else (0x80049FBC, 0x8004A904, 0x8004AE14), so no blood either
+             * (JAIL2's attract run, record frame 423). */
+            if (victim->health < health_before && p->kind == Q2_PROJ_BFG)
+                fx_at(sim, Q2_FX_BLOOD, contact);
+            return;
+        }
     }
 
     if (!grenade && (sim->coll_ready || sim->coll_primary_ready)) {
@@ -3418,13 +3700,15 @@ static void proj_think(q2_sim *sim, u32 i)
             bool consumed;
             q2_fx_preset_id fx = fx_for_projectile(p->kind);
             u32 count;
+            bool from_bump = false;
             /* A creature's rocket on the wall beside the player reaches
              * the player too, unless god mode is holding the damage off. */
             q2_actor **targets = proj_targets(sim, cand,
                                               (u32)Q2PSX_ARRAY_COUNT(cand),
-                                              &count);
+                                              &count, &from_bump);
 
-            projectile_owner_splash(sim, p, end, targets, count);
+            if (!from_bump)
+                projectile_owner_splash(sim, p, end, targets, count);
             consumed = q2_projectile_impact_traced(
                 &sim->combat.projectiles, i, end,
                 proj_attacker(sim, p), NULL, targets, count,

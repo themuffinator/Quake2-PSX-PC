@@ -62,8 +62,8 @@
  * fraction UP, so single-point hits are still absorbed, while 2048 rounds to
  * nearest. So armour on EASY is very slightly stronger against small hits, and
  * Medium and Hard share the weaker bias. This used to be written here and in
- * the code as a deathmatch split, which reads the wrong global — 0x800AEBCC is
- * the deathmatch word and the same function reads it at 0x80057DA8 and
+ * the code as a multiplayer split, which reads the wrong global — 0x800AEBCC
+ * is LevelIsMultiPlayer, and the same function reads it at 0x80057DA8 and
  * 0x800580E0, nowhere near the bias.
  *
  * Mod 8 skips both stages entirely — the only damage class in the game that
@@ -269,7 +269,7 @@ struct q2_actor;
 typedef void (*q2_combat_environment_fn)(void *user, const struct q2_actor *target, s16 mod);
 
 typedef struct q2_combat_rules {
-    bool deathmatch;      /* 0x800AEBCC                                      */
+    bool deathmatch;      /* 0x800AEBCC (LevelIsMultiPlayer)                 */
     s16  skill;           /* 0x800B334A; 0 halves what monsters do to you,
                            * and picks armour's rounding bias (0x80057C10)   */
     s16  knockback_mass;  /* 0x800B3358; the impulse scale's input           */
@@ -319,9 +319,9 @@ void q2_combat_rules_default(q2_combat_rules *r);
 /*
  * Armour's rounding bias, 0x80057C1C / 0x80057C20, selected by 0x80057C10's
  * `lh 0x800B334A` and 0x80057C18's `bne v0, zero` — the SKILL halfword, the
- * same one the skill-0 damage halving reads at 0x800582D0. It is not the
- * deathmatch word: these constants used to be named _SP and _DM and were
- * driven by `rules->deathmatch`, which no instruction supports.
+ * same one the skill-0 damage halving reads at 0x800582D0. It is not
+ * LevelIsMultiPlayer (0x800AEBCC): these constants used to be named _SP and
+ * _DM and were driven by `rules->deathmatch`, which no instruction supports.
  */
 #define Q2_ARMOUR_BIAS_EASY   4095   /* skill == 0: every fraction rounds up */
 #define Q2_ARMOUR_BIAS_NORMAL 2048   /* skill 1 and 2: round to nearest      */

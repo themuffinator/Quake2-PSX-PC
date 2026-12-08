@@ -131,7 +131,8 @@ bool q2_zone_runtime_valid(u8 kind, const q2_zone_runtime *r)
                r->projectile.state.kind <= Q2_PROJ_BFG &&
                r->projectile.state.owner >= -1 && r->projectile.state.owner < Q2_MAX_PLAYERS &&
                (r->projectile.source_slot == UINT32_MAX || r->projectile.source_slot < Q2_PROJ_MAX) &&
-               (r->projectile.state.node == Q2_PROJ_NODE_UNKNOWN || r->projectile.state.node == Q2_PROJ_NODE_HELD) &&
+               (r->projectile.state.node == Q2_PROJ_NODE_UNKNOWN ||
+                q2_projectile_is_hidden(&r->projectile.state)) &&
                (r->projectile.shooter.kind == Q2_ZREF_NONE || r->projectile.shooter.kind == Q2_ZREF_CREATURE) &&
                valid_ref(r->projectile.shooter);
     if (kind == Q2_ZONE_ITEM || kind == Q2_ZONE_DYNAMIC)
@@ -456,7 +457,7 @@ q2_result q2_zone_history_capture(q2_zone_history *h, const char *map, int zone,
         o->runtime->projectile.state = *shot;
         o->runtime->projectile.source_slot = i;
         o->runtime->projectile.state.shooter = NULL;
-        if (shot->node != Q2_PROJ_NODE_HELD) o->runtime->projectile.state.node = Q2_PROJ_NODE_UNKNOWN;
+        if (!q2_projectile_is_hidden(shot)) o->runtime->projectile.state.node = Q2_PROJ_NODE_UNKNOWN;
         o->runtime->projectile.shooter = shooter;
     }
     /* Dynamic slots are reusable and have no authored respawn to suppress. */
@@ -749,7 +750,7 @@ void q2_zone_history_resume(q2_zone_history *h, const char *map, int zone,
         q2_monster *shooter;
         if (o->kind != Q2_ZONE_PROJECTILE || !o->runtime || o->removed) continue;
         o->runtime->materialized = false;
-        if (o->runtime->projectile.state.node != Q2_PROJ_NODE_HELD && o->zone != zone &&
+        if (!q2_projectile_is_hidden(&o->runtime->projectile.state) && o->zone != zone &&
             (!sim->coll_primary_ready || q2_coll_find_node(&sim->coll_primary, o->pos, -1, true) < 0)) continue;
         k = o->zone == zone ? o->runtime->projectile.source_slot : Q2_PROJ_MAX;
         if (k >= Q2_PROJ_MAX || sim->combat.projectiles.p[k].in_use)
@@ -760,7 +761,7 @@ void q2_zone_history_resume(q2_zone_history *h, const char *map, int zone,
         shot->shooter = NULL;
         shot->zone_serial = o->slot;
         shot->expires = rebase_deadline(shot->expires, o->runtime->sim_time, sim->level_time);
-        if (shot->node != Q2_PROJ_NODE_HELD) {
+        if (!q2_projectile_is_hidden(shot)) {
             /* Projectile movement uses PrimaryColl. A SecondaryColl index is
              * a different cell even when its number is valid in both hulls;
              * restoring that hint can let the next move pass through a wall. */

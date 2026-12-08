@@ -531,10 +531,10 @@ q2_fire_result_v2 q2_weapon_fire(q2_inventory *inv, q2_rng *rng,
             res.next_fire = now + Q2_WEAPON_DRY_REFIRE;
             return res;
         }
-        /* Grenade3 is paid for at RELEASE, not at prime. 0x8004A7C0 is in
-         * the held entity's 411-crossing arm, after the throw sound and just
-         * before state 3. Every other fire function spends here. */
-        if (w->kind != Q2_FK_HAND_GRENADE)
+        /* Grenade3 is paid for at RELEASE (0x8004A7C0), and BFGBlast in
+         * PrimaryBFG state 2 (0x8004B784) after view-model frame 6. Every
+         * other fire function spends here. */
+        if (w->kind != Q2_FK_HAND_GRENADE && w->kind != Q2_FK_BFG)
             inv->ammo[type] = (s16)(inv->ammo[type] -
                 (weapon_id == Q2_WID_CHAINGUN ? pellets : need));
     }
@@ -718,7 +718,10 @@ q2_fire_result_v2 q2_weapon_fire(q2_inventory *inv, q2_rng *rng,
             s->dir[k] = aim ? aim[k] : 0;
         s->damage = damage;
         res.projectile_timer = Q2_BFG_LIFETIME;
-        res.sound = Q2_WSND_BFG;
+        /* QPlayerFireBFG (0x8004EB10) only spawns the hidden windup entity and
+         * triggers shock 12; wep_bfg__f1y plays in PrimaryBFG state 2
+         * (0x8004B740) once the charge animation passes frame 6. */
+        res.sound = -1;
         break;
     }
 

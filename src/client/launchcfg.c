@@ -66,23 +66,49 @@ const char *q2_launch_cfg_default_path(void)
     return path;
 }
 
-bool q2_launch_path_same(const char *a, const char *b)
+static void norm_path(char *out, size_t cap, const char *in)
 {
-    if (!a || !b)
-        return false;
-#if defined(_WIN32)
-    for (;; a++, b++) {
-        int ca = (*a == '/') ? '\\' : tolower((unsigned char)*a);
-        int cb = (*b == '/') ? '\\' : tolower((unsigned char)*b);
+    size_t len = 0;
+    const char *p;
 
-        if (ca != cb)
-            return false;
-        if (!ca)
-            return true;
+    for (p = in; *p && len + 1 < cap; p++) {
+#if defined(_WIN32)
+        char c = (*p == '/') ? '\\' : (char)tolower((unsigned char)*p);
+        if (c == '\\' && len > 0 && out[len - 1] == '\\') {
+            if (!(len == 1 && p == in + 1))
+                continue;
+        }
+#else
+        char c = *p;
+        if (c == '/' && len > 0 && out[len - 1] == '/')
+            continue;
+#endif
+        out[len++] = c;
+    }
+#if defined(_WIN32)
+    while (len > 1 && out[len - 1] == '\\') {
+        if (len == 3 && out[1] == ':')
+            break;
+        if (len == 2 && out[0] == '\\' && out[1] == '\\')
+            break;
+        len--;
     }
 #else
-    return strcmp(a, b) == 0;
+    while (len > 1 && out[len - 1] == '/')
+        len--;
 #endif
+    out[len] = '\0';
+}
+
+bool q2_launch_path_same(const char *a, const char *b)
+{
+    char na[Q2_LAUNCH_PATH_MAX], nb[Q2_LAUNCH_PATH_MAX];
+
+    if (!a || !b)
+        return false;
+    norm_path(na, sizeof(na), a);
+    norm_path(nb, sizeof(nb), b);
+    return strcmp(na, nb) == 0;
 }
 
 static void strip_line(char *s)
@@ -156,6 +182,7 @@ bool q2_launch_cfg_save(const q2_launch_cfg *cfg, const char *path)
 {
     FILE *fp;
     int i;
+    bool ok;
 
     if (!cfg || !path)
         return false;
@@ -165,14 +192,17 @@ bool q2_launch_cfg_save(const q2_launch_cfg *cfg, const char *path)
     if (!fp)
         return false;
 
-    fprintf(fp, "# Q2PSX-PC launcher: the disc played last, and the ones "
-                "before it.\n");
-    if (cfg->last[0])
-        fprintf(fp, "last=%s\n", cfg->last);
-    for (i = 0; i < cfg->recent_count; i++)
-        fprintf(fp, "recent=%s\n", cfg->recent[i]);
-
-    return fclose(fp) == 0;
+    ok = fprintf(fp, "# Q2PSX-PC launcher: the disc played last, and the ones "
+                     "before it.\n") >= 0;
+    if (ok && cfg->last[0])
+        ok = fprintf(fp, "last=%s\n", cfg->last) >= 0;
+    for (i = 0; ok && i < cfg->recent_count; i++)
+        ok = fprintf(fp, "recent=%s\n", cfg->recent[i]) >= 0;
+    if (ferror(fp))
+        ok = false;
+    if (fclose(fp) != 0)
+        ok = false;
+    return ok;
 }
 
 void q2_launch_cfg_forget(q2_launch_cfg *cfg, const char *path)
@@ -228,9 +258,26 @@ enum { KIND_NONE, KIND_FILE, KIND_DIR };
 static int path_kind(const char *path)
 {
 #if defined(_WIN32)
+    char trimmed[Q2_LAUNCH_PATH_MAX];
+    const char *probe = path;
     struct _stat st;
 
-    if (!path || !*path || _stat(path, &st) != 0)
+    if (!path || !*path)
+        return KIND_NONE;
+    /* MSVCRT _stat() rejects trailing separators on non-root directories. */
+    if (strlen(path) < sizeof(trimmed)) {
+        size_t n;
+
+        copy_path(trimmed, path);
+        n = strlen(trimmed);
+        while (n > 1 && (trimmed[n - 1] == '/' || trimmed[n - 1] == '\\')) {
+            if (n == 3 && trimmed[1] == ':')
+                break;
+            trimmed[--n] = '\0';
+        }
+        probe = trimmed;
+    }
+    if (_stat(probe, &st) != 0)
         return KIND_NONE;
     return (st.st_mode & _S_IFDIR) ? KIND_DIR : KIND_FILE;
 #else
@@ -333,8 +380,13 @@ static int cues_in(const char *dir, char *first, size_t size)
         return 0;
     while ((e = readdir(d)) != NULL) {
         if (same_ci(ext_of(e->d_name), "cue")) {
-            if (!count++ && first)
-                snprintf(first, size, "%s", e->d_name);
+            char full[Q2_LAUNCH_PATH_MAX];
+
+            join_path(full, sizeof(full), dir, e->d_name);
+            if (path_kind(full) == KIND_FILE) {
+                if (!count++ && first)
+                    snprintf(first, size, "%s", e->d_name);
+            }
         }
     }
     closedir(d);

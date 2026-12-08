@@ -29,23 +29,34 @@ static int range(int lo, int hi) { return lo + (int)(rnd() % (u32)(hi - lo + 1))
 
 typedef struct scene {
     psx_framebuffer fb;
+    psx_framebuffer bloom;
+    u8 *ui_mask;
     psx_vram *vram;
     psx_draw_state state;
 } scene;
 
-static void scene_init(scene *s, const psx_vram *source, int w, int h, int bx, int by, bool bind)
+static void scene_init(scene *s, const psx_vram *source, int w, int h, int bx, int by,
+                       bool bind, bool with_bloom)
 {
     memset(s, 0, sizeof(*s));
     s->vram = (psx_vram *)malloc(sizeof(psx_vram));
     memcpy(s->vram, source, sizeof(psx_vram));
     psx_fb_init(&s->fb, w, h);
     if (bind) psx_fb_bind_vram(&s->fb, s->vram, bx, by);
+    if (with_bloom) {
+        size_t n = (size_t)w * (size_t)h;
+        psx_fb_init(&s->bloom, w, h);
+        s->ui_mask = (u8 *)calloc(n, 1);
+        memcpy(s->bloom.px, s->fb.px, n * sizeof(u16));
+    }
     s->state.mode = 0x0200u;   /* dither on, as SetDefDrawEnv leaves it */
 }
 
 static void scene_free(scene *s)
 {
     psx_fb_free(&s->fb);
+    psx_fb_free(&s->bloom);
+    free(s->ui_mask);
     free(s->vram);
 }
 
@@ -86,28 +97,43 @@ static psx_prim random_prim(int w, int h)
     p.quad_zorder = (rnd() & 1) != 0;
     p.texture_window = (rnd() % 6) == 0 ? (rnd() & 0xFFFFFu) : 0;
     p.mask_mode = (u8)((rnd() % 5) == 0 ? (rnd() & 3) : 0);
+    p.ui = (rnd() % 6) == 0;
     return p;
 }
 
 static bool same(const scene *a, const scene *b)
 {
-    return !memcmp(a->fb.px, b->fb.px, (size_t)a->fb.width * a->fb.height * sizeof(u16)) &&
-           !memcmp(a->vram->px, b->vram->px, sizeof(a->vram->px)) &&
-           !memcmp(&a->state.cache.tag, &b->state.cache.tag, sizeof(a->state.cache.tag)) &&
-           !memcmp(&a->state.cache.word, &b->state.cache.word, sizeof(a->state.cache.word));
+    size_t n = (size_t)a->fb.width * (size_t)a->fb.height;
+    if (memcmp(a->fb.px, b->fb.px, n * sizeof(u16)) != 0 ||
+        memcmp(a->vram->px, b->vram->px, sizeof(a->vram->px)) != 0 ||
+        memcmp(&a->state.cache.tag, &b->state.cache.tag, sizeof(a->state.cache.tag)) != 0 ||
+        memcmp(&a->state.cache.word, &b->state.cache.word, sizeof(a->state.cache.word)) != 0)
+        return false;
+    if (a->bloom.px &&
+        (memcmp(a->bloom.px, b->bloom.px, n * sizeof(u16)) != 0 ||
+         memcmp(a->ui_mask, b->ui_mask, n) != 0))
+        return false;
+    return true;
 }
 
 /* One stream of `count` packets into a w x h buffer, drawn both ways. */
 static void stream(const char *name, const psx_vram *source, int w, int h, int bx, int by,
-                   bool bind, bool native, bool interlaced, int count)
+                   bool bind, bool native, bool interlaced, bool with_bloom, int count)
 {
     scene fast, general;
-    psx_raster_opts opts;
+    psx_raster_opts opts_fast, opts_gen;
     int i, first_bad = -1;
-    scene_init(&fast, source, w, h, bx, by, bind);
-    scene_init(&general, source, w, h, bx, by, bind);
-    psx_raster_opts_default(&opts);
-    opts.native_coords = native;
+    scene_init(&fast, source, w, h, bx, by, bind, with_bloom);
+    scene_init(&general, source, w, h, bx, by, bind, with_bloom);
+    psx_raster_opts_default(&opts_fast);
+    opts_fast.native_coords = native;
+    opts_gen = opts_fast;
+    if (with_bloom) {
+        opts_fast.scene = fast.bloom.px;
+        opts_fast.ui_mask = fast.ui_mask;
+        opts_gen.scene = general.bloom.px;
+        opts_gen.ui_mask = general.ui_mask;
+    }
     if (interlaced) {
         psx_draw_state_gp1(&fast.state, 0x08000024u);
         psx_draw_state_gp1(&general.state, 0x08000024u);
@@ -115,15 +141,19 @@ static void stream(const char *name, const psx_vram *source, int w, int h, int b
     for (i = 0; i < count; ++i) {
         psx_prim p = random_prim(w, h);
         if ((i & 63) == 0) {   /* a fresh clip and offset now and then */
-            opts.clip_x = (s16)range(0, w / 4); opts.clip_y = (s16)range(0, h / 4);
-            opts.clip_w = (s16)range(w / 2, w); opts.clip_h = (s16)range(h / 2, h);
-            opts.ofs_x = (s16)range(-8, 8); opts.ofs_y = (s16)range(-8, 8);
+            opts_fast.clip_x = opts_gen.clip_x = (s16)range(0, w / 4);
+            opts_fast.clip_y = opts_gen.clip_y = (s16)range(0, h / 4);
+            opts_fast.clip_w = opts_gen.clip_w = (s16)range(w / 2, w);
+            opts_fast.clip_h = opts_gen.clip_h = (s16)range(h / 2, h);
+            opts_fast.ofs_x = opts_gen.ofs_x = (s16)range(-8, 8);
+            opts_fast.ofs_y = opts_gen.ofs_y = (s16)range(-8, 8);
+            opts_fast.ui = opts_gen.ui = (rnd() & 7) == 0;
             fast.state.field = general.state.field = (u8)(rnd() & 1);
         }
         psx_raster_general_only = false;
-        psx_raster_command(&fast.fb, &p, fast.vram, &opts, &fast.state);
+        psx_raster_command(&fast.fb, &p, fast.vram, &opts_fast, &fast.state);
         psx_raster_general_only = true;
-        psx_raster_command(&general.fb, &p, general.vram, &opts, &general.state);
+        psx_raster_command(&general.fb, &p, general.vram, &opts_gen, &general.state);
         psx_raster_general_only = false;
         /* Compared every fourth packet: a full VRAM compare after each one
          * doubles the run, and a wrong pixel is rarely redrawn exactly. */
@@ -149,11 +179,12 @@ int main(void)
         }
     source->transfer_serial = 1;
 
-    stream("bound to VRAM (0,0), native", source, 512, 248, 0, 0, true, true, false, 6000);
-    stream("bound to VRAM (0,256), native", source, 512, 248, 0, 256, true, true, false, 6000);
-    stream("bound to VRAM (512,0)", source, 320, 240, 512, 0, true, false, false, 4000);
-    stream("unbound host buffer", source, 640, 480, 0, 0, false, false, false, 3000);
-    stream("480i field skipping", source, 512, 480, 0, 0, true, true, true, 3000);
+    stream("bound to VRAM (0,0), native", source, 512, 248, 0, 0, true, true, false, false, 6000);
+    stream("bound to VRAM (0,256), native", source, 512, 248, 0, 256, true, true, false, false, 6000);
+    stream("bound to VRAM (0,0), bloom", source, 512, 248, 0, 0, true, true, false, true, 6000);
+    stream("bound to VRAM (512,0), bloom", source, 320, 240, 512, 0, true, false, false, true, 4000);
+    stream("unbound host buffer, bloom", source, 640, 480, 0, 0, false, false, false, true, 3000);
+    stream("480i field skipping, bloom", source, 512, 480, 0, 0, true, true, true, true, 3000);
     free(source);
     printf("Raster fast paths: %d failures\n", failures);
     return failures ? 1 : 0;

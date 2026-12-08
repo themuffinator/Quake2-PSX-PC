@@ -646,10 +646,10 @@ u32 q2_projectiles_build_ot(const struct q2_projectiles *list,
                 emitted += projectile_model_build_ot(p, grenade_model, models,
                                                      cam, ot, gte);
             else if (p->kind == Q2_PROJ_HAND_GRENADE &&
-                     p->node != Q2_PROJ_NODE_HELD)
+                     !q2_projectile_is_hidden(p))
                 emitted += projectile_model_build_ot(p, hand_model, models,
                                                      cam, ot, gte);
-            else if (p->kind == Q2_PROJ_BFG)
+            else if (p->kind == Q2_PROJ_BFG && !q2_projectile_is_hidden(p))
                 emitted += projectile_model_build_ot(p, bfg_model, models,
                                                      cam, ot, gte);
         }
@@ -686,11 +686,9 @@ u32 q2_projectiles_build_ot(const struct q2_projectiles *list,
         u32     f;
         int     v;
 
-        /* Grenade3 state 1 hides all four model parts with flag 0x80 at
-         * 0x8004ABF0. It is the hand model that shows the grenade while held;
-         * the projectile body appears only after the 411 release crossing. */
-        if (!p->in_use || (p->kind == Q2_PROJ_HAND_GRENADE &&
-                           p->node == Q2_PROJ_NODE_HELD))
+        /* Grenade3 state 1 and PrimaryBFG states 1..2 hide all four model
+         * parts with flag 0x80 until release / launch. */
+        if (!p->in_use || q2_projectile_is_hidden(p))
             continue;
 
         /* Drawn as their models above, or hidden as the console hides one

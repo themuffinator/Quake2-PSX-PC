@@ -1076,12 +1076,13 @@ static void update_triggers(q2_sim *sim, bool touch)
     q2_event_rt_contacts_end(&sim->event_rt);
 
     /*
-     * 0x800AEBCC, handed to the ZONEGATE refusal. 0x80079178 reads the same
-     * deathmatch word the sim already keeps as `multiplayer` (0x8007917C) and
-     * answers "no gate" in deathmatch, so an arena never loads a zone. The
-     * runtime cannot read the global itself and init leaves it false, so it is
-     * refreshed here, every update, rather than once at attach — `multiplayer`
-     * is set by the owner after the attach on every path that sets it.
+     * 0x800AEBCC (LevelIsMultiPlayer), handed to the ZONEGATE refusal.
+     * 0x80079178 reads the same multiplayer word the sim already keeps as
+     * `multiplayer` (0x8007917C) and answers "no gate" in multiplayer, so an
+     * arena never loads a zone. The runtime cannot read the global itself and
+     * init leaves it false, so it is refreshed here, every update, rather than
+     * once at attach — `multiplayer` is set by the owner after the attach on
+     * every path that sets it.
      */
     sim->event_rt.multiplayer = sim->multiplayer;
     sim->event_rt.frame_dt    = sim->cur_dt;
@@ -1343,6 +1344,14 @@ static void sim_bodies_rebuild(q2_sim *sim)
     sim->body_count       = n;
     sim->body_world.list  = sim->bodies;
     sim->body_world.count = n;
+}
+
+void q2_sim_bump_swap(q2_sim *sim)
+{
+    if (!sim || sim->bump_swapped)
+        return;
+    sim_bodies_rebuild(sim);
+    sim->bump_swapped = true;
 }
 
 void q2_sim_bump_append(q2_sim *sim, s32 id, s32 slot)
@@ -1734,7 +1743,8 @@ void q2_sim_movers_update(q2_sim *sim, const q2_mover_set *set)
 /* ------------------------------------------------------------------------- */
 /* A moving volume carries, or crushes, the player -- 0x80046234/0x80051E74 */
 /* ------------------------------------------------------------------------- */
-bool q2_sim_mover_push(q2_sim *sim, const s32 step[3])
+bool q2_sim_mover_push_player(q2_sim *sim, int player, const s32 step[3],
+                              q2_sim_push_save *saved)
 {
     q2_player *p;
     s16        delta[3];
@@ -1742,12 +1752,20 @@ bool q2_sim_mover_push(q2_sim *sim, const s32 step[3])
     s32        saved_node;
     int        k;
 
-    if (!sim || !step)
+    if (!sim || !step || player < 0 || player >= Q2_SIM_MAX_PLAYERS)
         return true;
 
-    p = &sim->player[sim->cur_player];
-    for (k = 0; k < 3; k++)
+    p = &sim->player[player];
+    for (k = 0; k < 3; k++) {
         delta[k] = (s16)step[k];
+        saved_pos[k] = p->ent.pos[k];
+    }
+    saved_node = p->ent.node;
+    if (saved) {
+        for (k = 0; k < 3; k++)
+            saved->pos[k] = saved_pos[k];
+        saved->node = saved_node;
+    }
 
     /* The retail helper is reached only after a level collision context has
      * been installed.  Keep the no-hull harness useful, though: without a
@@ -1759,10 +1777,6 @@ bool q2_sim_mover_push(q2_sim *sim, const s32 step[3])
         /* 0x800462B8 saves these three words and 0x8004638C saves the cached
          * cell.  The failed move's contact state is deliberately NOT restored:
          * the console restores only this position/cell quartet. */
-        for (k = 0; k < 3; k++)
-            saved_pos[k] = p->ent.pos[k];
-        saved_node = p->ent.node;
-
         /* 0x80046350 passes the {0, 0} mode at 0x800AE930 to 0x800456B0:
          * collision only, no grounded step, unstick or entity retry. */
         if (!q2_move_checked(&sim->coll, &p->ent, delta, 0, false, false,
@@ -1778,14 +1792,59 @@ bool q2_sim_mover_push(q2_sim *sim, const s32 step[3])
     p->pos[1] = q2_sim_feet_y(p->ent.pos[1]);
     p->pos[2] = p->ent.pos[2];
     p->on_ground = (p->ent.flags & Q2_ENT_GROUNDED_MASK) != 0;
-    sim->current_node = p->ent.node;
+    if (player == sim->cur_player)
+        sim->current_node = p->ent.node;
+    sim_bodies_refresh_player(sim, player);
     return true;
+}
+
+void q2_sim_mover_restore_player(q2_sim *sim, int player,
+                                 const q2_sim_push_save *saved)
+{
+    q2_player *p;
+    int k;
+
+    if (!sim || !saved || player < 0 || player >= Q2_SIM_MAX_PLAYERS)
+        return;
+
+    p = &sim->player[player];
+    for (k = 0; k < 3; k++)
+        p->ent.pos[k] = saved->pos[k];
+    p->ent.node = saved->node;
+    p->pos[0] = p->ent.pos[0];
+    p->pos[1] = q2_sim_feet_y(p->ent.pos[1]);
+    p->pos[2] = p->ent.pos[2];
+    if (player == sim->cur_player)
+        sim->current_node = p->ent.node;
+    sim_bodies_refresh_player(sim, player);
+}
+
+bool q2_sim_mover_push(q2_sim *sim, const s32 step[3])
+{
+    return sim ? q2_sim_mover_push_player(sim, sim->cur_player, step, NULL)
+               : true;
+}
+
+q2_damage_result q2_sim_mover_crush_player(q2_sim *sim, int player)
+{
+    q2_damage_result r;
+    int saved;
+
+    memset(&r, 0, sizeof(r));
+    if (!sim || player < 0 || player >= Q2_SIM_MAX_PLAYERS)
+        return r;
+    saved = sim->cur_player;
+    q2_sim_select_player(sim, player);
+    r = q2_sim_hurt_player(sim, NULL, Q2_MOVER_CRUSH_DAMAGE,
+                           Q2_MOD_CRUSH, NULL);
+    q2_sim_select_player(sim, saved);
+    return r;
 }
 
 q2_damage_result q2_sim_mover_crush(q2_sim *sim)
 {
-    return q2_sim_hurt_player(sim, NULL, Q2_MOVER_CRUSH_DAMAGE,
-                               Q2_MOD_CRUSH, NULL);
+    return sim ? q2_sim_mover_crush_player(sim, sim->cur_player)
+               : (q2_damage_result){0};
 }
 
 /*
@@ -3669,7 +3728,7 @@ static void player_control(q2_sim *sim, const q2_input *input, s32 dt)
      * 0x8003A938 — and the AUTOCENTRE timer's other half, which arms the same
      * recentre the look-button chord arms.
      *
-     *     8003A93C  lw    v0, 0x800AEBCC   ; deathmatch
+     *     8003A93C  lw    v0, 0x800AEBCC   ; LevelIsMultiPlayer
      *     8003A944  bne   v0, zero, ...    ; multiplayer never recentres
      *     8003A954  srl   v1, v0, 5        ; ON_GROUND
      *     8003A95C  srl   v0, v0, 6        ; ON_ENTITY
@@ -3901,8 +3960,11 @@ void q2_sim_tick(q2_sim *sim, const q2_input *input, s32 dt)
      * one LAST frame's movers built. Once a frame, not once a player, for the
      * same reason the counter above is.
      */
-    if (run_world)
-        sim_bodies_rebuild(sim);
+    if (run_world) {
+        if (!sim->bump_swapped)
+            sim_bodies_rebuild(sim);
+        sim->bump_swapped = false;
+    }
 
     /*
      * The frame counter [0x800B2DE4], counted HERE, before anything in the

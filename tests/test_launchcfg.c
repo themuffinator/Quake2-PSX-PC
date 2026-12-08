@@ -96,9 +96,15 @@ static void test_path_sameness(void)
 #if defined(_WIN32)
     check(q2_launch_path_same("C:\\Games\\Q2.cue", "c:/games/q2.CUE"),
           "Windows paths compare without case or slash direction");
+    check(q2_launch_path_same("C:\\Games\\\\Q2\\", "c:/games/q2"),
+          "Windows paths normalise duplicate and trailing slashes");
+    check(q2_launch_path_same("C:\\", "c:/"),
+          "Windows drive roots still match");
 #else
     check(!q2_launch_path_same("/games/Q2.cue", "/games/q2.cue"),
           "POSIX paths compare exactly");
+    check(q2_launch_path_same("/games//Q2/", "/games/Q2"),
+          "POSIX paths normalise duplicate and trailing slashes");
 #endif
     check(q2_launch_path_same("E:", "E:"), "a drive is itself");
     check(!q2_launch_path_same("a.cue", "a.cue2"), "a prefix is not a match");
@@ -211,11 +217,20 @@ static void test_disc_problem(void)
     p = q2_launch_disc_problem(path, what, sizeof(what), todo, sizeof(todo));
     check(p == Q2_DISC_PROBLEM_CUE_EMPTY, "a CUE naming no track");
 
-    /* The folder holding them points at a .cue inside it. */
+    /* The folder holding them points at a .cue inside it — including with a
+     * trailing separator (Windows _stat rejects trailing slashes unless stripped). */
     p = q2_launch_disc_problem(root, what, sizeof(what), todo, sizeof(todo));
     check(p == Q2_DISC_PROBLEM_FOLDER, "a folder is not a disc");
     check(strstr(todo, ".cue") != NULL && strstr(todo, "several") != NULL,
           "...and the advice names a .cue in it");
+    {
+        char slashed[520];
+
+        snprintf(slashed, sizeof(slashed), "%s/", root);
+        p = q2_launch_disc_problem(slashed, what, sizeof(what), todo, sizeof(todo));
+        check(p == Q2_DISC_PROBLEM_FOLDER,
+              "a folder with a trailing slash is still recognised as a folder");
+    }
 
     temp_path(path, sizeof(path), "disc/x.chd");
     write_file(path, "MComprHD");

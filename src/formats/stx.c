@@ -87,7 +87,9 @@ bool q2_stx_frame_next(const u8 *buf, size_t size, size_t *cursor,
             continue;
         }
         if (!q2_stx_header_read(buf + at, &c) ||
-            c.frame_number != h.frame_number || c.chunk_index != got)
+            c.frame_number != h.frame_number ||
+            c.chunk_count != h.chunk_count ||
+            c.chunk_index != got)
             return false;
 
         memcpy(out->data + (size_t)got * Q2_STX_VIDEO_PAYLOAD,
@@ -111,9 +113,9 @@ bool q2_stx_frame_next(const u8 *buf, size_t size, size_t *cursor,
 typedef struct bitreader {
     const u8 *p;
     u32       bytes;
-    u32       at;        /* byte offset of the NEXT word            */
-    u32       bits;      /* how many of `word` are still unread     */
-    u32       word;
+    u32       at;        /* byte offset of the NEXT 16-bit word     */
+    u32       bits;      /* unread valid bits at MSB end of `buf`   */
+    u64       buf;       /* unread bits sit at bits (63..64-bits)   */
     u32       consumed;  /* bits handed out, for the exactness check */
     bool      dry;
 } bitreader;
@@ -125,43 +127,45 @@ static void br_init(bitreader *b, const u8 *p, u32 bytes)
     b->bytes = bytes;
 }
 
-static u32 br_get(bitreader *b, u32 n)
+static inline void br_refill(bitreader *b)
 {
-    u32 v = 0;
-
-    while (n--) {
-        if (b->bits == 0) {
-            if (b->at + 2 > b->bytes) {
-                /*
-                 * Out of data: hand back what there was, ZERO-PADDED to the
-                 * width that was asked for. `v << 1` was the old answer and it
-                 * is wrong by however many bits are still owed, which matters
-                 * for exactly one caller and one place: the 17-bit LOOKAHEAD at
-                 * the end of a frame. Every frame carries 8 to 47 bits of
-                 * padding after its last block, so the last block of every
-                 * frame peeks past the end — and got a misaligned lookahead, so
-                 * its EOB never matched. That, and not the table, is why 640 of
-                 * the disc's 5301 frames used to stop exactly ONE block short.
-                 */
-                b->dry = true;
-                return v << (n + 1);
-            }
-            b->word = q2_rd_u16(b->p + b->at);
-            b->at  += 2;
-            b->bits = 16;
-        }
-        v = (v << 1) | ((b->word >> (b->bits - 1)) & 1u);
-        b->bits--;
-        b->consumed++;
+    while (b->bits <= 48 && b->at + 2 <= b->bytes) {
+        u64 w = q2_rd_u16(b->p + b->at);
+        b->at += 2;
+        b->buf |= w << (48 - b->bits);
+        b->bits += 16;
     }
+}
 
+static inline u32 br_get(bitreader *b, u32 n)
+{
+    u32 v;
+
+    if (n == 0)
+        return 0;
+    br_refill(b);
+    v = (u32)(b->buf >> (64 - n));
+    if (b->bits < n) {
+        /*
+         * Out of data: hand back what there was, ZERO-PADDED to the width
+         * asked for — critical for the 17-bit lookahead at frame end.
+         */
+        b->consumed += b->bits;
+        b->buf  = 0;
+        b->bits = 0;
+        b->dry  = true;
+        return v;
+    }
+    b->buf <<= n;
+    b->bits -= n;
+    b->consumed += n;
     return v;
 }
 
-static u32 br_peek(const bitreader *b, u32 n)
+static inline u32 br_peek(bitreader *b, u32 n)
 {
-    bitreader t = *b;
-    return br_get(&t, n);
+    br_refill(b);
+    return (u32)(b->buf >> (64 - n));
 }
 
 /* The default intra quantisation table, in NATURAL (raster) order. */
@@ -386,8 +390,18 @@ static u32 g_esc_level_bits = 10;
 
 void q2_stx_set_escape_layout(u32 run_bits, u32 level_bits)
 {
-    g_esc_run_bits   = run_bits ? run_bits : 6;
-    g_esc_level_bits = level_bits ? level_bits : 10;
+    if (!run_bits)
+        run_bits = 6;
+    else if (run_bits > 16)
+        run_bits = 16;
+
+    if (!level_bits)
+        level_bits = 10;
+    else if (level_bits > 30)
+        level_bits = 30;
+
+    g_esc_run_bits   = run_bits;
+    g_esc_level_bits = level_bits;
 }
 
 void q2_stx_get_escape_layout(u32 *run_bits, u32 *level_bits)
@@ -471,8 +485,69 @@ bool q2_stx_code_at(u32 i, u32 *len, u32 *run, u32 *level)
     return true;
 }
 
+/* Two 1024-entry Huffman tables decode every 2..16-bit AC code, EOB, and
+ * ESCAPE in O(1): primary indexes the top 10 bits of the 17-bit lookahead
+ * (covering len <= 10), and secondary indexes the low 10 bits when the top 7
+ * bits are all zero (covering len 12..16). */
+enum { AC_LUT_MISS = 0, AC_LUT_CODE = 1, AC_LUT_EOB = 2, AC_LUT_ESCAPE = 3 };
+typedef struct ac_lut_entry {
+    u8 kind;
+    u8 len;
+    u8 run;
+    u8 level;
+} ac_lut_entry;
+
+static ac_lut_entry g_ac_primary[1024];
+static ac_lut_entry g_ac_long[1024];
+static bool g_ac_lut_ready = false;
+
+static void ac_lut_build(void)
+{
+    u32 i, j;
+
+    if (g_ac_lut_ready)
+        return;
+
+    /* EOB: 10 (len 2) */
+    for (j = AC_EOB_CODE << 8; j < (AC_EOB_CODE + 1u) << 8; j++) {
+        g_ac_primary[j].kind = AC_LUT_EOB;
+        g_ac_primary[j].len  = AC_EOB_LEN;
+    }
+    /* ESCAPE: 000001 (len 6) */
+    for (j = AC_ESCAPE_CODE << 4; j < (AC_ESCAPE_CODE + 1u) << 4; j++) {
+        g_ac_primary[j].kind = AC_LUT_ESCAPE;
+        g_ac_primary[j].len  = AC_ESCAPE_LEN;
+    }
+    for (i = 0; i < AC_COUNT; i++) {
+        u32 c = k_ac[i].code;
+        u32 l = k_ac[i].len;
+        if (k_ac[i].level == 0)
+            continue;
+        if (l <= 10u) {
+            u32 shift = 10u - l;
+            for (j = c << shift; j < (c + 1u) << shift; j++) {
+                g_ac_primary[j].kind  = AC_LUT_CODE;
+                g_ac_primary[j].len   = (u8)l;
+                g_ac_primary[j].run   = k_ac[i].run;
+                g_ac_primary[j].level = k_ac[i].level;
+            }
+        } else if (l <= 17u) {
+            u32 shift = 17u - l;
+            for (j = c << shift; j < (c + 1u) << shift; j++) {
+                if (j < 1024u) {
+                    g_ac_long[j].kind  = AC_LUT_CODE;
+                    g_ac_long[j].len   = (u8)l;
+                    g_ac_long[j].run   = k_ac[i].run;
+                    g_ac_long[j].level = k_ac[i].level;
+                }
+            }
+        }
+    }
+    g_ac_lut_ready = true;
+}
+
 /* ------------------------------------------------------------------------- */
-static void idct8x8(const s32 in[64], s32 out[64])
+static void idct8x8(const s32 in[64], u8 row_mask, bool dc_only, s32 out[64])
 {
     /* A plain separable float IDCT. The console's is the MDEC's fixed-point
      * one and differs in the last bit or two; this is a decoder for looking at
@@ -492,19 +567,39 @@ static void idct8x8(const s32 in[64], s32 out[64])
         built = true;
     }
 
+    if (dc_only) {
+        double s = cs[0][0] * (cs[0][0] * (double)in[0]);
+        s32 r = (s32)(s < 0 ? s - 0.5 : s + 0.5);
+        for (y = 0; y < 64; y++)
+            out[y] = r;
+        return;
+    }
+
     for (y = 0; y < 8; y++) {
-        for (x = 0; x < 8; x++) {
-            double s = 0.0;
-            for (u = 0; u < 8; u++)
-                s += cs[x][u] * (double)in[y * 8 + u];
-            tmp[y * 8 + x] = s;
+        if (!(row_mask & (1u << y)))
+            continue;
+        {
+            const s32 *row_in = in + y * 8;
+            double *row_tmp = tmp + y * 8;
+            for (x = 0; x < 8; x++) {
+                double s = 0.0;
+                const double *cx = cs[x];
+                for (u = 0; u < 8; u++) {
+                    if (row_in[u])
+                        s += cx[u] * (double)row_in[u];
+                }
+                row_tmp[x] = s;
+            }
         }
     }
     for (x = 0; x < 8; x++) {
         for (y = 0; y < 8; y++) {
             double s = 0.0;
-            for (v = 0; v < 8; v++)
-                s += cs[y][v] * tmp[v * 8 + x];
+            const double *cy = cs[y];
+            for (v = 0; v < 8; v++) {
+                if (row_mask & (1u << v))
+                    s += cy[v] * tmp[v * 8 + x];
+            }
             out[y * 8 + x] = (s32)(s < 0 ? s - 0.5 : s + 0.5);
         }
     }
@@ -524,7 +619,8 @@ static bool decode_block(bitreader *b, u32 qscale, s32 out[64])
     s32 coeff[64];
     s32 dc;
     u32 n = 0;
-    u32 i;
+    u8 row_mask = 1u;
+    bool dc_only = true;
 
     memset(coeff, 0, sizeof(coeff));
 
@@ -539,16 +635,17 @@ static bool decode_block(bitreader *b, u32 qscale, s32 out[64])
 
     for (;;) {
         u32 look = br_peek(b, 17);
-        u32 run = 0, len = 0;
+        u32 run = 0;
         s32 level = 0;
-        bool got = false;
+        ac_lut_entry e = (look >= 1024u) ? g_ac_primary[look >> 7]
+                                         : g_ac_long[look];
 
-        if ((look >> 15) == AC_EOB_CODE) {
+        if (e.kind == AC_LUT_EOB) {
             br_get(b, AC_EOB_LEN);
             break;
         }
 
-        if ((look >> 11) == AC_ESCAPE_CODE) {
+        if (e.kind == AC_LUT_ESCAPE) {
             s32 v;
 
             br_get(b, AC_ESCAPE_LEN);
@@ -557,31 +654,13 @@ static bool decode_block(bitreader *b, u32 qscale, s32 out[64])
             if (v & (1 << (g_esc_level_bits - 1)))
                 v -= (1 << g_esc_level_bits);
             level = v;
-            got   = true;
-            len   = 0;
+        } else if (e.kind == AC_LUT_CODE) {
+            u32 bits = br_get(b, (u32)e.len + 1u);
+            run   = e.run;
+            level = (bits & 1u) ? -(s32)e.level : (s32)e.level;
         } else {
-            for (i = 0; i < AC_COUNT; i++) {
-                u32 c = k_ac[i].code;
-                u32 l = k_ac[i].len;
-
-                if (k_ac[i].level == 0)
-                    continue;
-                if ((look >> (17 - l)) == c) {
-                    run   = k_ac[i].run;
-                    level = k_ac[i].level;
-                    len   = l;
-                    got   = true;
-                    break;
-                }
-            }
-            if (!got) {
-                q2_stx_fail_unmatched++;
-                return false;
-            }
-
-            br_get(b, len);
-            if (br_get(b, 1))
-                level = -level;
+            q2_stx_fail_unmatched++;
+            return false;
         }
 
         if (b->dry) {
@@ -599,6 +678,7 @@ static bool decode_block(bitreader *b, u32 qscale, s32 out[64])
 
         {
             u32 nat = k_zigzag[n];
+            s32 val = (level * (s32)qscale * (s32)k_quant[nat]) / 8;
             /*
              * The MDEC's own dequantisation. Removing the `/ 8` was tried and
              * is NOT applied: it changes the decoded frames' roughness by about
@@ -606,11 +686,15 @@ static bool decode_block(bitreader *b, u32 qscale, s32 out[64])
              * the evidence does not support it, and replacing a sourced formula
              * with an unexplained one is worse than leaving it alone.
              */
-            coeff[nat] = (level * (s32)qscale * (s32)k_quant[nat]) / 8;
+            coeff[nat] = val;
+            if (val) {
+                row_mask |= (u8)(1u << (nat >> 3));
+                dc_only = false;
+            }
         }
     }
 
-    idct8x8(coeff, out);
+    idct8x8(coeff, row_mask, dc_only, out);
     return true;
 }
 
@@ -628,6 +712,8 @@ bool q2_stx_frame_decode(const q2_stx_frame *f, u8 *out,
         return false;
     if (f->size <= 8 || f->size > sizeof(f->data))
         return false;
+
+    ac_lut_build();
 
     /* The eight-byte header at the front is the mirror the container already
      * carries — skip it rather than parsing it twice. */
@@ -647,7 +733,7 @@ bool q2_stx_frame_decode(const q2_stx_frame *f, u8 *out,
      */
     for (mb_x = 0; mb_x < mbw; mb_x++) {
         for (mb_y = 0; mb_y < mbh; mb_y++) {
-            u32 k, px, py;
+            u32 k, cy, cx;
 
             /* Cr, Cb, then the four luma quadrants — the MDEC's own order. */
             for (k = 0; k < 6; k++) {
@@ -659,32 +745,42 @@ bool q2_stx_frame_decode(const q2_stx_frame *f, u8 *out,
                 blocks++;
             }
 
-            for (py = 0; py < 16; py++) {
-                for (px = 0; px < 16; px++) {
-                    u32 x = mb_x * 16 + px;
-                    u32 y = mb_y * 16 + py;
-                    s32 yy, cb, cr, r, g, bl;
-                    u32 li;
+            /* Each 2x2 pixel quad shares one Cr and one Cb sample, so compute
+             * the three chroma terms once per 2x2 quad instead of per pixel. */
+            for (cy = 0; cy < 8; cy++) {
+                u32 py0 = cy * 2;
+                u32 y0 = mb_y * 16 + py0;
+                u32 lrow = (cy & 3u) * 2u;
+                u32 qy = (cy >> 2) * 2u;
+                for (cx = 0; cx < 8; cx++) {
+                    u32 px0 = cx * 2;
+                    u32 x0 = mb_x * 16 + px0;
+                    s32 cr = blk[0][cy * 8 + cx];
+                    s32 cb = blk[1][cy * 8 + cx];
+                    s32 dr = (s32)(1.402 * cr);
+                    s32 dg = (s32)(0.344136 * cb + 0.714136 * cr);
+                    s32 db = (s32)(1.772 * cb);
+                    const s32 *luma = blk[2 + qy + (cx >> 2)];
+                    u32 lcol = (cx & 3u) * 2u;
+                    u32 dy, dx;
 
-                    if (x >= f->width || y >= f->height)
-                        continue;
-
-                    li = (py / 8) * 2 + (px / 8);
-                    yy = blk[2 + li][(py % 8) * 8 + (px % 8)] + 128;
-                    /* Cr then Cb. Swapping them was tried and changes the
-                     * COLOURS of the artefacts without changing their
-                     * structure, so it is not the fault and the documented
-                     * order stands. */
-                    cr = blk[0][(py / 2) * 8 + (px / 2)];
-                    cb = blk[1][(py / 2) * 8 + (px / 2)];
-
-                    r  = yy + (s32)(1.402 * cr);
-                    g  = yy - (s32)(0.344136 * cb + 0.714136 * cr);
-                    bl = yy + (s32)(1.772 * cb);
-
-                    out[(y * f->width + x) * 3 + 0] = (u8)clamp255(r);
-                    out[(y * f->width + x) * 3 + 1] = (u8)clamp255(g);
-                    out[(y * f->width + x) * 3 + 2] = (u8)clamp255(bl);
+                    for (dy = 0; dy < 2; dy++) {
+                        u32 y = y0 + dy;
+                        u8 *dst;
+                        if (y >= f->height)
+                            continue;
+                        dst = out + (y * f->width + x0) * 3;
+                        for (dx = 0; dx < 2; dx++) {
+                            if (x0 + dx >= f->width)
+                                continue;
+                            {
+                                s32 yy = luma[(lrow + dy) * 8 + (lcol + dx)] + 128;
+                                dst[dx * 3 + 0] = (u8)clamp255(yy + dr);
+                                dst[dx * 3 + 1] = (u8)clamp255(yy - dg);
+                                dst[dx * 3 + 2] = (u8)clamp255(yy + db);
+                            }
+                        }
+                    }
                 }
             }
         }

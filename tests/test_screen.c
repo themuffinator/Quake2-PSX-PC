@@ -13,6 +13,7 @@
  */
 #include "screen.h"
 
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1657,6 +1658,19 @@ static void test_dt_clamp(void)
           "a one-second frame should clamp to %d", Q2_SCREEN_DT_MAX);
     CHECK(q2_screen_tick_dt(&s, 30.0 / 300.0) == 30, "exactly 30 is not clamped");
     CHECK(q2_screen_tick_dt(&s, 0.0) == 1, "a zero frame still advances");
+    CHECK(q2_screen_tick_dt(&s, -5.0) == 1, "a negative frame clamps to 1");
+    CHECK(q2_screen_tick_dt(&s, 1e20) == Q2_SCREEN_DT_MAX,
+          "a huge host stall clamps cleanly to %d", Q2_SCREEN_DT_MAX);
+    CHECK(q2_screen_tick_dt(&s, HUGE_VAL) == Q2_SCREEN_DT_MAX,
+          "+inf clamps cleanly to %d", Q2_SCREEN_DT_MAX);
+    CHECK(q2_screen_tick_dt(&s, nan("")) == 1,
+          "NaN clamps cleanly to 1");
+    {
+        s32 h = 0, v = 0;
+        q2_screen_water_amplitudes(-4, &h, &v);
+        CHECK(h == -15 && v == -7,
+              "negative water amplitude computes without shift UB (%d,%d)", h, v);
+    }
 
     q2_screen_free(&s);
 }

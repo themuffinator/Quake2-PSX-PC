@@ -551,9 +551,9 @@ s16 q2_combat_armour_absorb(q2_actor *a, s32 damage, bool energy,
      * skill-0 damage halving reads the same address at 0x800582D0, and the
      * place-list walker at 0x8007F538 keys the difficulty filter on it
      * (FORMATS.md §2.7). It is not
-     * 0x800AEBCC, the deathmatch word this line used to read: that one is read
-     * by the same function at 0x80057DA8 and 0x800580E0 for the killer byte and
-     * the knockback cap, and nowhere near the bias.
+     * 0x800AEBCC, LevelIsMultiPlayer, which this line used to read: that one is
+     * read by the same function at 0x80057DA8 and 0x800580E0 for the killer
+     * byte and the knockback cap, and nowhere near the bias.
      *
      * 4095 rounds every non-zero fraction up; 2048 rounds to nearest. So it is
      * EASY that gets the slightly stronger armour, not single player.

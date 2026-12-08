@@ -87,7 +87,8 @@
  *      `pla_death4` for every death, because that is where the port first
  *      noticed a health crossing.
  *
- *   4. Deathmatch and single player split (0x80039758, on 0x800AEBCC):
+ *   4. Multiplayer and single player split (0x80039758, on LevelIsMultiPlayer
+ *      0x800AEBCC):
  *
  *      DEATHMATCH  pushes a body record through 0x80020D60 — four 88-byte slots
  *                  from 0x800C6D70, taking the entity's kind, the client's

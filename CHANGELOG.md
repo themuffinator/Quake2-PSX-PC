@@ -20,10 +20,12 @@ change; see [`docs/RELEASING.md`](docs/RELEASING.md).
 ## [Unreleased]
 
 ### Reconstruction
-- _Nothing yet._
+- **The BFG10K now charges, launches, and kicks the console's way.** `QPlayerFireBFG` (`0x8004EB10`) and `AnyoneFireBFG` (`0x8004BE04`) spawn a hidden state-1 `BFGBlast` entity with its charge rumble (`SetShockData` 12) without spending cells or playing the shot sound. `PrimaryBFG` (`0x8004B2B4`) cancels silently if the owner dies before release, arms state 2 when the view weapon reaches frame 6, and on the following tick reveals the ball at the native muzzle offset `{75, 100, 300}` (`0x800AE9AC`), checks the hull (`0x80045088`), plays `wep_bfg__f1y`, deducts 50 cells, and applies the native `-91` pitch / random roll / 150-tick view kick before flying on the same tick.
+- **Every remaining actor collision and projectile query now uses the console's frame-swapped bump list (`0x800B2B90..0x800B2B98`).** The bolt sweep (`0x80047DB4`), BFG sweep (`0x8004BA88`), `CreCollideAsPointFunc` (`0x80046A84`), BFG beam search (`0x80049C10`), `PointHit` (`0x80050884`), and `CheckSolidBoxOkToMove` (`0x80051B78`) now read the same per-frame actor list swapped ahead of movers (`ChrisInitEveryFrame` `0x800704D8`). Creature-fired BFG beams now resolve and damage the player in single-player, timed beam endpoints track stable body IDs across frame-list shifts, and blocked movers now push, roll back, and deal 30 crush damage to all players and creatures instead of only player one.
 
 ### Client
-- _Nothing yet._
+- **Faster software rendering, GPU CRT, CPU CRT, STX video, and XA audio — pixel-for-pixel identical.** Unlocked the specialised 4-bit and SSE2 span/tile raster paths when bloom separation is active (verified with 28,000 fuzzed bloom and non-bloom packets), added reciprocal divide tables and early clip rejection in triangle setup, split world packet state and cached per-node transformed vertices, eliminated redundant per-frame VRAM/framebuffer copies in `screen.c`, deferred stack clears and added a static-model fast path in `modeldraw.c`, replaced linear/quadratic lookups in `model.c` and `gpu.c`, added a 64-bit MSB bitreader, two-table O(1) Huffman LUTs and sparse-row IDCT in `stx.c`, hoisted loop invariants in `crt.c` (~2x faster CPU CRT), cached OpenGL uniform locations, FBO checks and `glTexSubImage2D` uploads in `crt_gl.c` (~2.3x faster GPU CRT suite), and vectorised the 25-tap CD-XA FIR resampler with SSE2 in `xa.c`.
+- **Launcher and gamepad reliability improvements.** Browsed and dropped disc images now persist across F5 refreshes and optical drive hot-plugs, missing glyphs in the 16-pixel disc menu face fall back to the 8-pixel small face so filenames with `_`, `[`, `]`, `+`, or `=` remain legible, navigating up from Windows drive roots or `./` preserves selection cleanly, idle launcher frames stop re-reading disc fonts when none are available, minimizing the launcher window no longer exits with an error, and L2/R2 analog triggers now apply hysteresis so resting pressure does not chatter.
 
 ### Rendering and audio
 - _Nothing yet._
@@ -32,13 +34,14 @@ change; see [`docs/RELEASING.md`](docs/RELEASING.md).
 - _Nothing yet._
 
 ### Fixes
-- _Nothing yet._
+- **Core library bounds, overflow, and undefined-behavior fixes.** Fixed signed negative left-shifts and struct-to-array aliasing in `gte.c` and `screen.c`, preserved closed-node state across `q2_world_move_zone`, guarded CD-XA phase bounds and `s16` volume-step wrap in `xa.c`, guarded zero-height/out-of-range viewports, zero-sized pictures, and extreme/NaN frame deltas in `screen.c`, verified `chunk_count` and clamped escape bit-widths in `stx.c`, added overflow-safe bounds checks in `model.c`, `gpu.c`, and `vag.c`, added NULL guards in `spu.c`, and row-buffered `psx_fb_write_ppm` with full I/O error checks.
+- **Client path, OpenGL, and Windows entry fixes.** Trailing slashes on Windows folder paths no longer misclassify directories as missing in `launchcfg.c`, path comparison normalises repeated and trailing slashes, `q2_launch_cfg_save` checks write errors, POSIX `.cue` scanning skips directories, `crt_gl.c` drains stale GL errors, cleans up partial shader groups on link failure, validates surface sizes, and keeps `TEX_LINEAR` complete without bloom, `launcher.c` guards NULL `SDL_GetBasePath()`, and `entry_win.c` recognises `--zone-probe`, preserves `stderr` logging when only `stdout` is redirected, clears `log_path` if `freopen` fails, and unbuffers duplicated `stdout`.
 
 ### Build and packaging
 - _Nothing yet._
 
 ### Documentation
-- _Nothing yet._
+- **Updated architecture and functional audit records, and cleaned up stale `0x800AEBCC` comments.** Replaced stale `"deathmatch word"` comments on `0x800AEBCC` across `src/` with `LevelIsMultiPlayer` (and separated `PlayerNoise`'s unwritten `deathmatch->value` read at `0x800AECFC`), refreshed `docs/ARCHITECTURE.md` to reflect the current engine, and recorded the bump-list, BFG, and four disassembly-verified audit closures (`+0xFC` corpse dissolve, `tppalx`/`tppaly`, `SoundSetVolume` `+0x138`, and unit 3's second kill counter) in `docs/FUNCTIONAL-AUDIT.md`.
 
 ## [0.4.0] - 2026-11-20
 

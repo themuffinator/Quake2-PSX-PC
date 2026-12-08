@@ -416,7 +416,8 @@ static bool same_projectiles(const q2_projectile *a, const q2_projectile *b)
         if (x.in_use != y.in_use) return false;
         if (!x.in_use) continue; /* Free slots have no state to resume. */
         if ((x.shooter == NULL) != (y.shooter == NULL) ||
-            (x.node == Q2_PROJ_NODE_HELD) != (y.node == Q2_PROJ_NODE_HELD)) return false;
+            q2_projectile_is_hidden(&x) != q2_projectile_is_hidden(&y) ||
+            (q2_projectile_is_hidden(&x) && x.node != y.node)) return false;
         /* A cold load rebuilds collision caches and actor addresses. */
         x.shooter = y.shooter = NULL;
         x.node = y.node = Q2_PROJ_NODE_UNKNOWN;

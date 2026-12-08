@@ -16,7 +16,8 @@ const s8 psx_dither_matrix[4][4] = {
 
 q2_result psx_ot_init(psx_ot *ot, u32 bucket_count, u32 prim_capacity)
 {
-    if (!ot || bucket_count == 0 || prim_capacity == 0)
+    if (!ot || bucket_count == 0 || prim_capacity == 0 ||
+        bucket_count > UINT32_MAX / PSX_OT_SUBDIV)
         return Q2_ERR_INVALID_ARG;
 
     /* The caller counts in the console's buckets; the table holds the
@@ -56,8 +57,6 @@ void psx_ot_free(psx_ot *ot)
 
 void psx_ot_clear(psx_ot *ot)
 {
-    u32 i;
-
     if (!ot)
         return;
 
@@ -70,8 +69,7 @@ void psx_ot_clear(psx_ot *ot)
     memset(ot->area_valid, 0, sizeof(ot->area_valid));
     memset(ot->area_screen_valid, 0, sizeof(ot->area_screen_valid));
     ot->area_routing = false;
-    for (i = 0; i < ot->bucket_count; i++)
-        ot->bucket_head[i] = -1;
+    memset(ot->bucket_head, 0xFF, (size_t)ot->bucket_count * sizeof(s32));
 }
 
 void psx_ot_area_clear(psx_ot *ot)
@@ -108,10 +106,11 @@ u32 psx_ot_authored_bucket(const psx_ot *ot, u32 console_bucket)
     if (span == 0)
         return base;
 
-    relative = console_bucket * PSX_OT_SUBDIV;
-    if (relative >= span)
+    if (console_bucket > (span - 1u) / PSX_OT_SUBDIV)
         relative = span - 1u;
-    if (base + relative >= ot->bucket_count)
+    else
+        relative = console_bucket * PSX_OT_SUBDIV;
+    if (base >= ot->bucket_count || relative >= ot->bucket_count - base)
         return ot->bucket_count - 1u;
     return base + relative;
 }
@@ -614,19 +613,30 @@ static void batch_attach(psx_ot *ot, s32 which, u32 bucket)
 
 void psx_ot_flush_batches(psx_ot *ot)
 {
-    u32 area;
+    u32 area, i;
+    u32 active_mask[3] = { 0, 0, 0 };
+    u32 area_max[PSX_OT_AREA_RETAIL_COUNT];
 
     if (!ot || ot->batch_count == 0)
         return;
 
+    /* Single pass to discover which areas actually carry non-empty batches
+     * and the highest index belonging to each, avoiding 95 empty scans. */
+    for (i = 0; i < ot->batch_count; i++) {
+        const psx_ot_batch *b = &ot->batch[i];
+        if (b->head >= 0 && b->tail >= 0 && b->area < PSX_OT_AREA_RETAIL_COUNT) {
+            active_mask[b->area >> 5] |= 1u << (b->area & 31u);
+            area_max[b->area] = i + 1u;
+        }
+    }
+
     /* Area 1 is not passed to 0x80047080 at all.  0x80046EB4 concatenates its
      * Standard list newest-first, then its Quick list newest-first, at the
      * fixed slice-relative bucket 46. */
-    if (ot->area_valid[1]) {
+    if (ot->area_valid[1] && (active_mask[0] & (1u << 1))) {
         int quick;
         for (quick = 0; quick <= 1; quick++) {
-            u32 i;
-            for (i = ot->batch_count; i > 0; i--) {
+            for (i = area_max[1]; i > 0; i--) {
                 psx_ot_batch *b = &ot->batch[i - 1u];
                 if (b->area == 1 && b->head >= 0 && b->tail >= 0 &&
                     b->quick == (u8)quick)
@@ -643,15 +653,17 @@ void psx_ot_flush_batches(psx_ot *ot)
         s32 quick[OT_QUICK_MAX];
         s32 order[OT_SORT_MAX];
         u32 standard_count = 0, quick_count = 0, order_count;
-        u32 bucket, i;
+        u32 bucket;
 
+        if (!(active_mask[area >> 5] & (1u << (area & 31u))))
+            continue;
         if (!psx_ot_area_bucket(ot, area, &bucket))
             continue;
 
         /* Registration prepends. Walk the port's append-only record pool in
          * reverse to obtain the identical newest-first input, and retain only
          * the list capacities retail passes to 0x80047B98. */
-        for (i = ot->batch_count; i > 0; i--) {
+        for (i = area_max[area]; i > 0; i--) {
             psx_ot_batch *b = &ot->batch[i - 1u];
 
             if (b->area != area || b->head < 0 || b->tail < 0)
@@ -685,16 +697,18 @@ void psx_ot_set_window(psx_ot *ot, u32 base, u32 len)
 
     /* Console buckets in, real buckets out — the whole subdivided extent of the
      * named range, so a window still covers exactly what it named. */
-    base *= PSX_OT_SUBDIV;
-    len  *= PSX_OT_SUBDIV;
-
-    if (base >= ot->bucket_count) {
+    if (ot->bucket_count == 0 ||
+        base > UINT32_MAX / PSX_OT_SUBDIV ||
+        base * PSX_OT_SUBDIV >= ot->bucket_count) {
         ot->window_base = 0;
         ot->window_len  = 0;
         return;
     }
-    if (len > ot->bucket_count - base)
+    base *= PSX_OT_SUBDIV;
+    if (len > (ot->bucket_count - base) / PSX_OT_SUBDIV)
         len = ot->bucket_count - base;
+    else
+        len *= PSX_OT_SUBDIV;
 
     ot->window_base = base;
     ot->window_len  = len;
@@ -705,16 +719,18 @@ void psx_ot_set_authored_window(psx_ot *ot, u32 base, u32 len)
     if (!ot)
         return;
 
-    base *= PSX_OT_SUBDIV;
-    len  *= PSX_OT_SUBDIV;
-
-    if (len == 0 || base >= ot->bucket_count) {
+    if (len == 0 || ot->bucket_count == 0 ||
+        base > UINT32_MAX / PSX_OT_SUBDIV ||
+        base * PSX_OT_SUBDIV >= ot->bucket_count) {
         ot->authored_base = 0;
         ot->authored_len  = 0;
         return;
     }
-    if (len > ot->bucket_count - base)
+    base *= PSX_OT_SUBDIV;
+    if (len > (ot->bucket_count - base) / PSX_OT_SUBDIV)
         len = ot->bucket_count - base;
+    else
+        len *= PSX_OT_SUBDIV;
     ot->authored_base = base;
     ot->authored_len  = len;
 }

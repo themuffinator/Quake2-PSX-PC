@@ -437,7 +437,7 @@ static void screen_adapt_views(q2_screen *s)
         /* Hor+ projection: preserve vertical FOV at every aspect. Tall views
          * narrow horizontally instead of pushing the vertical frustum toward
          * 180 degrees, which the authored sky and near-plane paths cannot use. */
-        scale = (double)v->h / n->h;
+        scale = n->h > 0 ? (double)v->h / n->h : 1.0;
         v->proj = (s16)fmax(1.0, floor(n->proj * scale + 0.5));
         v->ofs_x = v->w / 2; v->ofs_y = v->h / 2;
         v->vw = v->w; v->vh = v->h;
@@ -483,13 +483,28 @@ q2_result q2_screen_resize(q2_screen *s, bool adaptive, int width, int height)
 void q2_screen_ui_rect(const q2_screen *s, int view,
                        int *x, int *y, int *w, int *h)
 {
-    int nw = s->disp.width, nh = s->disp.height;
-    int dw = s->buf[0].width, dh = s->buf[0].height;
+    int nw, nh, dw, dh;
     int rw, rh;
     double scale;
+    if (!s) {
+        if (x) *x = 0;
+        if (y) *y = 0;
+        if (w) *w = 0;
+        if (h) *h = 0;
+        return;
+    }
+    nw = s->disp.width; nh = s->disp.height;
+    dw = s->buf[0].width; dh = s->buf[0].height;
     if (view >= 0 && view < s->view_count) {
         nw = s->native_view[view].w; nh = s->native_view[view].h;
         dw = s->view[view].w; dh = s->view[view].h;
+    }
+    if (nw <= 0 || nh <= 0) {
+        if (x) *x = 0;
+        if (y) *y = 0;
+        if (w) *w = 0;
+        if (h) *h = 0;
+        return;
     }
     scale = fmin((double)dw / nw, (double)dh / nh);
     rw = (int)floor(nw * scale + 0.5);
@@ -510,10 +525,11 @@ static void screen_ui_prim(const q2_screen *s, int view,
         prim->kind == PSX_PRIM_TWINDOW || prim->kind == PSX_PRIM_MASK ||
         prim->kind == PSX_PRIM_CACHE_CLEAR ||
         prim->kind == PSX_PRIM_DRAW_ENV || prim->kind == PSX_PRIM_MOVE) return;
-    if (view >= 0) {
+    if (view >= 0 && view < s->view_count) {
         nw = s->native_view[view].w; nh = s->native_view[view].h;
         dh = s->view[view].h;
     }
+    if (nw <= 0 || nh <= 0) return;
     q2_screen_ui_rect(s, view, &x, &y, &w, &h);
     if (prim->kind == PSX_PRIM_SPRT) {
         prim->sprite_w = (u16)abs(prim->xy[2].x - prim->xy[0].x);
@@ -720,6 +736,11 @@ static void picture_aspect(const q2_screen *s, q2_screen_fit fit,
         /* Use the target's actual pixel ratio, including rounding at bounded
          * resolutions. At extreme window shapes this safely adds borders
          * instead of stretching a one-pixel-wide/tall picture. */
+        if (s->buf[0].width <= 0 || s->buf[0].height <= 0 ||
+            s->disp.width == 0 || s->disp.height == 0) {
+            *wn = 4; *wd = 3;
+            return;
+        }
         *wn = s->buf[0].width * 4 * (int)s->disp.height;
         *wd = s->buf[0].height * 3 * (int)s->disp.width;
         return;
@@ -1289,7 +1310,7 @@ static s32 water_div_trunc(s32 v, s32 shift)
 
 void q2_screen_water_amplitudes(s16 amp, s32 *horizontal, s32 *vertical)
 {
-    s32 a = ((s32)amp << 12) - (s32)amp;      /* amp * 4095 */
+    s32 a = (s32)amp * 4095;
 
     if (horizontal) *horizontal = water_div_trunc(a * 4, 12);
     if (vertical)   *vertical   = water_div_trunc(a * 2, 12);
@@ -1950,15 +1971,23 @@ static void env_apply(psx_framebuffer *fb, const screen_env *e,
         for (py = e->y < 0 ? 0 : e->y; py < y1; py++) {
             int x0 = e->x < 0 ? 0 : e->x;
             u16 *row = fb->px + py * fb->width;
+            size_t count;
             if (x0 >= x1) continue;
-            for (px = x0; px < x1; px++) row[px] = c;
+            count = (size_t)(x1 - x0);
+            if (c == 0)
+                memset(row + x0, 0, count * sizeof(u16));
+            else
+                for (px = x0; px < x1; px++) row[px] = c;
             if (fb->vram)
                 memcpy(&fb->vram->px[fb->vram_y + py][fb->vram_x + x0], row + x0,
-                       (size_t)(x1 - x0) * sizeof(u16));
+                       count * sizeof(u16));
             if (opts->scene) {
                 u16 *scene = opts->scene + py * fb->width;
-                for (px = x0; px < x1; px++) scene[px] = c;
-                memset(opts->ui_mask + py * fb->width + x0, 0, (size_t)(x1 - x0));
+                if (c == 0)
+                    memset(scene + x0, 0, count * sizeof(u16));
+                else
+                    for (px = x0; px < x1; px++) scene[px] = c;
+                memset(opts->ui_mask + py * fb->width + x0, 0, count);
             }
         }
     }
@@ -1971,7 +2000,7 @@ void q2_screen_compose(q2_screen *s, psx_ot *ot,
     psx_raster_opts  local;
     u32 buckets, b;
     int p;
-    bool native_target;
+    bool native_target, any_move = false;
 
     if (!s || !ot || !opts)
         return;
@@ -1994,12 +2023,14 @@ void q2_screen_compose(q2_screen *s, psx_ot *ot,
         int row, ox=s->disp.buf[s->disp.draw_buffer].x;
         int oy=s->disp.buf[s->disp.draw_buffer].y;
         /* Host loading/menu paths can clear or draw into the presentation
-         * buffer before composition. Publish those writes before binding. */
+         * buffer before composition. Publish those writes and bind directly
+         * without copying the buffer straight back over itself. */
         for (row=0;row<fb->height;++row)
             memcpy(&vram->px[oy+row][ox],fb->px+row*fb->width,
                    (size_t)fb->width*sizeof(u16));
-        psx_fb_bind_vram(fb,vram,s->disp.buf[s->disp.draw_buffer].x,
-                        s->disp.buf[s->disp.draw_buffer].y);
+        fb->vram = vram;
+        fb->vram_x = ox;
+        fb->vram_y = oy;
     }
 
     local = *opts;
@@ -2138,6 +2169,8 @@ void q2_screen_compose(q2_screen *s, psx_ot *ot,
                 }
                 continue;
             }
+            if (prim->kind == PSX_PRIM_MOVE)
+                any_move = true;
             if (s->adaptive && b >= (u32)Q2_SCREEN_OT_OVERLAY * PSX_OT_SUBDIV) {
                 psx_prim ui = *prim;
                 screen_ui_prim(s, -1, &ui, false);
@@ -2147,11 +2180,24 @@ void q2_screen_compose(q2_screen *s, psx_ot *ot,
             }
         }
     }
-    /* Refresh both presentation copies after native transfers (which can
-     * reach the other buffer), then release the borrowed VRAM lifetime. */
-    if (native_target) for (p=0;p<2;++p) {
-        psx_fb_bind_vram(&s->buf[p],vram,s->disp.buf[p].x,s->disp.buf[p].y);
-        psx_fb_bind_vram(&s->buf[p],NULL,0,0);
+    /* Refresh both presentation copies only when a MOVE transfer or overlapping
+     * buffer pair could have updated VRAM outside fb->px; otherwise every draw
+     * already mirrored into fb->px, so simply release the borrowed VRAM link. */
+    if (native_target) {
+        bool overlap =
+            s->disp.buf[0].x < s->disp.buf[1].x + fb->width &&
+            s->disp.buf[1].x < s->disp.buf[0].x + fb->width &&
+            s->disp.buf[0].y < s->disp.buf[1].y + fb->height &&
+            s->disp.buf[1].y < s->disp.buf[0].y + fb->height;
+        if (any_move || overlap) {
+            for (p=0;p<2;++p) {
+                psx_fb_bind_vram(&s->buf[p],vram,s->disp.buf[p].x,s->disp.buf[p].y);
+                psx_fb_bind_vram(&s->buf[p],NULL,0,0);
+            }
+        } else {
+            fb->vram = NULL;
+            fb->vram_x = fb->vram_y = 0;
+        }
     }
 }
 
@@ -2233,15 +2279,21 @@ s32 q2_screen_tick_dt(q2_screen *s, double seconds)
         return Q2_SCREEN_DT_NOMINAL;
 
     /* 1/300 s units (§9.12). The console never sees a fractional field, but a
-     * host frame loop does, so round rather than truncate. */
-    dt = (s32)(seconds * 300.0 + 0.5);
-    if (dt < 1)
+     * host frame loop does, so round rather than truncate. Clamp in double
+     * before converting so NaN, infinity, or multi-month stalls stay well-defined. */
+    if (!(seconds > 0.0)) {
         dt = 1;
-
-    /* 0x800184B8: `slti 31` with 30 in the delay slot — a clamp, not an
-     * average, so a long frame is simply lost time rather than a lurch. */
-    if (dt >= Q2_SCREEN_DT_MAX + 1)
+    } else if (seconds >= (double)Q2_SCREEN_DT_MAX / 300.0) {
+        /* 0x800184B8: `slti 31` with 30 in the delay slot — a clamp, not an
+         * average, so a long frame is simply lost time rather than a lurch. */
         dt = Q2_SCREEN_DT_MAX;
+    } else {
+        dt = (s32)(seconds * 300.0 + 0.5);
+        if (dt < 1)
+            dt = 1;
+        if (dt > Q2_SCREEN_DT_MAX)
+            dt = Q2_SCREEN_DT_MAX;
+    }
 
     s->dt = dt;
     return dt;

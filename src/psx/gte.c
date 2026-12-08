@@ -11,22 +11,26 @@
 /* that approximation is part of why PlayStation geometry shimmers. We build   */
 /* the table from its defining formula at init rather than hard-coding it.     */
 /* ------------------------------------------------------------------------- */
-static u8   g_unr_table[257];
-static bool g_unr_ready;
-
-static void gte_build_unr_table(void)
-{
-    int i;
-
-    if (g_unr_ready)
-        return;
-
-    for (i = 0; i <= 0x100; i++) {
-        s32 v = (0x40000 / (i + 0x100) + 1) / 2 - 0x101;
-        g_unr_table[i] = (u8)(v < 0 ? 0 : v);
-    }
-    g_unr_ready = true;
-}
+/* Precomputed from max(0, (0x40000 / (i + 0x100) + 1) / 2 - 0x101) for 0..256. */
+static const u8 g_unr_table[257] = {
+    0xFF, 0xFD, 0xFB, 0xF9, 0xF7, 0xF5, 0xF3, 0xF1, 0xEF, 0xEE, 0xEC, 0xEA, 0xE8, 0xE6, 0xE4, 0xE3,
+    0xE1, 0xDF, 0xDD, 0xDC, 0xDA, 0xD8, 0xD6, 0xD5, 0xD3, 0xD1, 0xD0, 0xCE, 0xCD, 0xCB, 0xC9, 0xC8,
+    0xC6, 0xC5, 0xC3, 0xC1, 0xC0, 0xBE, 0xBD, 0xBB, 0xBA, 0xB8, 0xB7, 0xB5, 0xB4, 0xB2, 0xB1, 0xB0,
+    0xAE, 0xAD, 0xAB, 0xAA, 0xA9, 0xA7, 0xA6, 0xA4, 0xA3, 0xA2, 0xA0, 0x9F, 0x9E, 0x9C, 0x9B, 0x9A,
+    0x99, 0x97, 0x96, 0x95, 0x94, 0x92, 0x91, 0x90, 0x8F, 0x8D, 0x8C, 0x8B, 0x8A, 0x89, 0x87, 0x86,
+    0x85, 0x84, 0x83, 0x82, 0x81, 0x7F, 0x7E, 0x7D, 0x7C, 0x7B, 0x7A, 0x79, 0x78, 0x77, 0x75, 0x74,
+    0x73, 0x72, 0x71, 0x70, 0x6F, 0x6E, 0x6D, 0x6C, 0x6B, 0x6A, 0x69, 0x68, 0x67, 0x66, 0x65, 0x64,
+    0x63, 0x62, 0x61, 0x60, 0x5F, 0x5E, 0x5D, 0x5D, 0x5C, 0x5B, 0x5A, 0x59, 0x58, 0x57, 0x56, 0x55,
+    0x54, 0x53, 0x53, 0x52, 0x51, 0x50, 0x4F, 0x4E, 0x4D, 0x4D, 0x4C, 0x4B, 0x4A, 0x49, 0x48, 0x48,
+    0x47, 0x46, 0x45, 0x44, 0x43, 0x43, 0x42, 0x41, 0x40, 0x3F, 0x3F, 0x3E, 0x3D, 0x3C, 0x3C, 0x3B,
+    0x3A, 0x39, 0x39, 0x38, 0x37, 0x36, 0x36, 0x35, 0x34, 0x33, 0x33, 0x32, 0x31, 0x31, 0x30, 0x2F,
+    0x2E, 0x2E, 0x2D, 0x2C, 0x2C, 0x2B, 0x2A, 0x2A, 0x29, 0x28, 0x28, 0x27, 0x26, 0x26, 0x25, 0x24,
+    0x24, 0x23, 0x22, 0x22, 0x21, 0x20, 0x20, 0x1F, 0x1E, 0x1E, 0x1D, 0x1D, 0x1C, 0x1B, 0x1B, 0x1A,
+    0x19, 0x19, 0x18, 0x18, 0x17, 0x16, 0x16, 0x15, 0x15, 0x14, 0x14, 0x13, 0x12, 0x12, 0x11, 0x11,
+    0x10, 0x0F, 0x0F, 0x0E, 0x0E, 0x0D, 0x0D, 0x0C, 0x0C, 0x0B, 0x0A, 0x0A, 0x09, 0x09, 0x08, 0x08,
+    0x07, 0x07, 0x06, 0x06, 0x05, 0x05, 0x04, 0x04, 0x03, 0x03, 0x02, 0x02, 0x01, 0x01, 0x00, 0x00,
+    0x00
+};
 
 /* ------------------------------------------------------------------------- */
 /* Flag handling                                                              */
@@ -69,6 +73,20 @@ static s64 gte_matrix_row(gte_state *g, int idx, const s16 row[3],
     for (col = 0; col < 3; col++)
         acc = gte_mac44(g, idx, acc + (s64)row[col] * v[col]);
     return acc;
+}
+
+/* When inputs are s16 and |translation| <= 2^30, every intermediate sum stays
+ * below 2^42 + 3*2^30 < 2^43 and cannot set a 44-bit MAC overflow flag. */
+static inline s64 gte_matrix_row_s16(gte_state *g, int idx, const s16 row[3],
+                                     const s32 v[3], s32 translation)
+{
+    if ((u32)(translation + 0x40000000) <= 0x7FFFFFFFu) {
+        return (s64)translation * 4096
+             + (s64)row[0] * v[0]
+             + (s64)row[1] * v[1]
+             + (s64)row[2] * v[2];
+    }
+    return gte_matrix_row(g, idx, row, v, translation);
 }
 
 /* IR1..IR3 saturate to s16, or to [0,32767] when the limit-negative bit is set. */
@@ -144,7 +162,6 @@ static void gte_push_sxy(gte_state *g, s32 x, s32 y)
 /* ------------------------------------------------------------------------- */
 void gte_init(gte_state *g)
 {
-    gte_build_unr_table();
     memset(g, 0, sizeof(*g));
 
     /* Identity rotation in 1.3.12. */
@@ -162,8 +179,8 @@ void gte_init(gte_state *g)
 void gte_set_projection(gte_state *g, u16 h, s32 centre_x, s32 centre_y)
 {
     g->h   = h;
-    g->ofx = centre_x << Q2_FRAC_16;
-    g->ofy = centre_y << Q2_FRAC_16;
+    g->ofx = (s32)((u32)centre_x << Q2_FRAC_16);
+    g->ofy = (s32)((u32)centre_y << Q2_FRAC_16);
 }
 
 void gte_set_rotation(gte_state *g, const gte_matrix *m)
@@ -191,9 +208,9 @@ void gte_set_colour_matrix(gte_state *g, const gte_matrix *m)
 void gte_set_back_colour(gte_state *g, s32 r, s32 gr, s32 b)
 {
     /* libgte's SetBackColor, 0x8008AD0C: three `sll 4` and three `ctc2`. */
-    g->bk.x = r  << 4;
-    g->bk.y = gr << 4;
-    g->bk.z = b  << 4;
+    g->bk.x = (s32)((u32)r  << 4);
+    g->bk.y = (s32)((u32)gr << 4);
+    g->bk.z = (s32)((u32)b  << 4);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -203,8 +220,6 @@ u32 gte_divide(gte_state *g, u16 h, u16 sz3)
 {
     u32 n, d, u;
     s32 z;
-
-    gte_build_unr_table();
 
     /* Anything at or beyond twice the projection distance overflows. The
      * hardware clamps rather than trapping, and games relied on the clamp. */
@@ -242,13 +257,13 @@ static void gte_rtp_vertex(gte_state *g, const gte_vec16 *v, bool last)
 
     /* Rotate and translate. Translation is 1.19.12, so it is shifted up to meet
      * the 12-bit fractional product of the matrix multiply. */
-    mx = gte_matrix_row(g, 0, g->rot.m[0], vec, g->tr.x);
-    my = gte_matrix_row(g, 1, g->rot.m[1], vec, g->tr.y);
-    mz = gte_matrix_row(g, 2, g->rot.m[2], vec, g->tr.z);
+    mx = gte_matrix_row_s16(g, 0, g->rot.m[0], vec, g->tr.x);
+    my = gte_matrix_row_s16(g, 1, g->rot.m[1], vec, g->tr.y);
+    mz = gte_matrix_row_s16(g, 2, g->rot.m[2], vec, g->tr.z);
 
-    gte_set_mac(g, 0, mx, Q2_FRAC_12);
-    gte_set_mac(g, 1, my, Q2_FRAC_12);
-    gte_set_mac(g, 2, mz, Q2_FRAC_12);
+    g->mac[0] = (s32)(mx >> Q2_FRAC_12);
+    g->mac[1] = (s32)(my >> Q2_FRAC_12);
+    g->mac[2] = (s32)(mz >> Q2_FRAC_12);
 
     gte_set_ir(g, 0, g->mac[0], false);
     gte_set_ir(g, 1, g->mac[1], false);
@@ -318,12 +333,8 @@ void gte_nclip(gte_state *g)
 
     gte_flag_reset(g);
 
-    area = (s64)g->sxy[0].x * (s64)g->sxy[1].y
-         + (s64)g->sxy[1].x * (s64)g->sxy[2].y
-         + (s64)g->sxy[2].x * (s64)g->sxy[0].y
-         - (s64)g->sxy[0].x * (s64)g->sxy[2].y
-         - (s64)g->sxy[1].x * (s64)g->sxy[0].y
-         - (s64)g->sxy[2].x * (s64)g->sxy[1].y;
+    area = (s64)(g->sxy[1].x - g->sxy[0].x) * (s64)(g->sxy[2].y - g->sxy[0].y)
+         - (s64)(g->sxy[1].y - g->sxy[0].y) * (s64)(g->sxy[2].x - g->sxy[0].x);
 
     if (area >  (s64)0x7FFFFFFF) g->flag |= GTE_FLAG_MAC0_POS;
     if (area < -(s64)0x80000000LL) g->flag |= GTE_FLAG_MAC0_NEG;
@@ -372,8 +383,7 @@ void gte_mvmva(gte_state *g, int sf, int mx, int vx, int tx, int lm)
     const gte_matrix *m;
     gte_matrix reserved;
     s32 vec[3];
-    const s32 *t;
-    static const s32 zero3[3] = { 0, 0, 0 };
+    s32 tv[3];
     const int shift = sf ? Q2_FRAC_12 : 0;
     int i;
 
@@ -406,10 +416,10 @@ void gte_mvmva(gte_state *g, int sf, int mx, int vx, int tx, int lm)
     }
 
     switch (tx) {
-    case 0:  t = (const s32 *)&g->tr; break;
-    case 1:  t = (const s32 *)&g->bk; break;
-    case 2:  t = (const s32 *)&g->fc; break;
-    default: t = zero3;               break;
+    case 0:  tv[0] = g->tr.x; tv[1] = g->tr.y; tv[2] = g->tr.z; break;
+    case 1:  tv[0] = g->bk.x; tv[1] = g->bk.y; tv[2] = g->bk.z; break;
+    case 2:  tv[0] = g->fc.x; tv[1] = g->fc.y; tv[2] = g->fc.z; break;
+    default: tv[0] = 0;       tv[1] = 0;       tv[2] = 0;       break;
     }
 
     for (i = 0; i < 3; i++) {
@@ -417,13 +427,13 @@ void gte_mvmva(gte_state *g, int sf, int mx, int vx, int tx, int lm)
         if (tx == 2) {
             /* FC selection is bugged in hardware: the first term affects
              * flags, then is discarded before columns 2 and 3 are summed. */
-            acc = (s64)t[i] * 4096 + (s64)m->m[i][0] * vec[0];
+            acc = (s64)tv[i] * 4096 + (s64)m->m[i][0] * vec[0];
             gte_set_mac(g, i, acc, shift);
             gte_set_ir(g, i, g->mac[i], false);
             acc = gte_mac44(g, i, (s64)m->m[i][1] * vec[1]);
             acc += (s64)m->m[i][2] * vec[2];
         } else {
-            acc = gte_matrix_row(g, i, m->m[i], vec, t[i]);
+            acc = gte_matrix_row(g, i, m->m[i], vec, tv[i]);
         }
         gte_set_mac(g, i, acc, shift);
         gte_set_ir(g, i, g->mac[i], lm != 0);
@@ -450,8 +460,10 @@ static void gte_nc_light(gte_state *g, const gte_vec16 *v)
     int i;
 
     for (i = 0; i < 3; i++) {
-        s64 acc = gte_matrix_row(g, i, g->light.m[i], vec, 0);
-        gte_set_mac(g, i, acc, Q2_FRAC_12);
+        s64 acc = (s64)g->light.m[i][0] * vec[0]
+                + (s64)g->light.m[i][1] * vec[1]
+                + (s64)g->light.m[i][2] * vec[2];
+        g->mac[i] = (s32)(acc >> Q2_FRAC_12);
         gte_set_ir(g, i, g->mac[i], true);
     }
 }
@@ -491,8 +503,8 @@ static void gte_nc_colour(gte_state *g)
     int i;
 
     for (i = 0; i < 3; i++) {
-        s64 acc = gte_matrix_row(g, i, g->colour.m[i], ir, bk[i]);
-        gte_set_mac(g, i, acc, Q2_FRAC_12);
+        s64 acc = gte_matrix_row_s16(g, i, g->colour.m[i], ir, bk[i]);
+        g->mac[i] = (s32)(acc >> Q2_FRAC_12);
         gte_set_ir(g, i, g->mac[i], true);
     }
 }

@@ -33,7 +33,8 @@ static client *fixture(int weapon, int owner)
     memset(keys, 0, sizeof(keys));
     for (w = 0; w < Q2_VM_SLOTS; w++) {
         for (s = 0; s < Q2_VM_STATES; s++) {
-            int n = s == Q2_VM_FIRE ? (w == 5 ? 28 : w == 9 ? 7 : 3) : 1;
+            int n = s == Q2_VM_FIRE
+                  ? (w == 5 ? 28 : w == 9 ? 7 : w == 11 ? 13 : 3) : 1;
             for (k = 0; k < n; k++) {
                 keys[w][s][k].duration = 30;
                 keys[w][s][k].event = Q2_VM_EVENT_NONE;
@@ -87,7 +88,8 @@ static void test_all_weapons(void)
             CHECK(c->vw[pi].state == Q2_VM_FIRE);
             CHECK(c->mp_shots[pi] == 1);
             for (a = 0; a < Q2_AMMO_COUNT; a++) {
-                int spent = a == type && w != Q2_WID_HAND_GRENADE
+                int spent = a == type && w != Q2_WID_HAND_GRENADE &&
+                            w != Q2_WID_BFG
                             ? (int)tab->ammo_per_shot[w] : 0;
                 CHECK(sim->combat.inv.ammo[a] == 200 - spent);
             }
@@ -99,6 +101,8 @@ static void test_all_weapons(void)
                 for (n = 0; n < 120; n++) step(c, false);
                 CHECK(c->vw[pi].state == Q2_VM_IDLE);
                 if (w != Q2_WID_CHAINGUN) CHECK(sim->combat.shot_serial == serial);
+                if (w == Q2_WID_BFG)
+                    CHECK(sim->combat.inv.ammo[Q2_AMMO_CELLS] == 150);
             }
             if (tab->ammo_per_shot[w]) {
                 c->vw[pi].state = Q2_VM_IDLE;
@@ -766,6 +770,89 @@ static void test_disc_hand_throw_order(const char *disc)
     close_client(c);
 }
 
+static void test_bfg_windup(void)
+{
+    /* 1. Trigger pull spawns hidden state-1 windup (0 cells, no sound, no
+     *    kick, shock 12 immediate); frame 6 transitions to state 2; the NEXT
+     *    tick launches at muzzle {75, 100, 300}, spends 50 cells, plays
+     *    wep_bfg__f1y, and applies the -91 / roll / +150-tick view kick. */
+    {
+        client *c = fixture(Q2_WID_BFG, 0);
+        q2_sim *sim = &c->sim[0];
+        int i, ready_step = -1, launch_step = -1;
+        s32 idx;
+
+        step(c, true);
+        idx = q2_projectile_bfg_pending_index(&sim->combat.projectiles, 0);
+        CHECK(idx >= 0);
+        CHECK(sim->combat.projectiles.p[idx].node == Q2_PROJ_NODE_BFG_WINDUP);
+        CHECK(q2_projectile_is_hidden(&sim->combat.projectiles.p[idx]));
+        CHECK(sim->combat.inv.ammo[Q2_AMMO_CELLS] == 200);
+        CHECK(c->weapon_sounds == 0);
+        CHECK(sim->player[0].kick_time == 0);
+        CHECK(c->shock_by_id[Q2_SHOCK_BFG] == 1);
+
+        for (i = 0; i < 40; i++) {
+            step(c, false);
+            if (ready_step < 0 &&
+                sim->combat.projectiles.p[idx].node == Q2_PROJ_NODE_BFG_READY) {
+                ready_step = i;
+                CHECK(c->vw[0].frame == 6);
+                CHECK(sim->combat.inv.ammo[Q2_AMMO_CELLS] == 200);
+                CHECK(c->weapon_sounds == 0);
+                CHECK(sim->player[0].kick_time == 0);
+            } else if (launch_step < 0 &&
+                       !q2_projectile_is_hidden(&sim->combat.projectiles.p[idx])) {
+                launch_step = i;
+                break;
+            }
+        }
+        CHECK(ready_step >= 0 && launch_step == ready_step + 1);
+        CHECK(sim->combat.inv.ammo[Q2_AMMO_CELLS] == 150);
+        CHECK(c->weapon_sounds == 1);
+        CHECK(sim->player[0].kick[0] == Q2_BFG_KICK_PITCH);
+        CHECK(sim->player[0].kick_time == sim->level_time + Q2_BFG_KICK_TIME);
+        /* Muzzle {75, 100, 300} at yaw=pitch=roll=0 from eye (0, -576, 0). */
+        CHECK(sim->combat.projectiles.p[idx].pos[0] == 75);
+        CHECK(sim->combat.projectiles.p[idx].pos[1] == -576 + 100);
+        CHECK(sim->combat.projectiles.p[idx].pos[2] == 300);
+        release_fixture(c);
+    }
+
+    /* 2. Owner death during windup cancels silently: no ammo, sound or kick. */
+    {
+        client *c = fixture(Q2_WID_BFG, 0);
+        q2_sim *sim = &c->sim[0];
+        s32 idx;
+
+        step(c, true);
+        idx = q2_projectile_bfg_pending_index(&sim->combat.projectiles, 0);
+        CHECK(idx >= 0);
+        sim->combat.inv.health = 0;
+        sim->player[0].ent2_flags |= Q2_ENT2_DEAD;
+        CHECK(q2_sim_bfg_dead(sim));
+        CHECK(!sim->combat.projectiles.p[idx].in_use);
+        CHECK(sim->combat.inv.ammo[Q2_AMMO_CELLS] == 200);
+        CHECK(c->weapon_sounds == 0);
+        CHECK(sim->player[0].kick_time == 0);
+        release_fixture(c);
+    }
+
+    /* 3. Infinite ammo cheat (bit 0) suppresses the 50-cell spend in state 2. */
+    {
+        client *c = fixture(Q2_WID_BFG, 0);
+        q2_sim *sim = &c->sim[0];
+        int i;
+
+        sim->cheats = 1u;
+        step(c, true);
+        for (i = 0; i < 40; i++) step(c, false);
+        CHECK(sim->combat.inv.ammo[Q2_AMMO_CELLS] == 200);
+        CHECK(c->weapon_sounds == 1);
+        release_fixture(c);
+    }
+}
+
 int main(int argc, char **argv)
 {
     test_all_weapons();
@@ -774,6 +861,7 @@ int main(int argc, char **argv)
     test_automatic_exhaustion();
     test_frame_result_is_consumed();
     test_player_autoaim();
+    test_bfg_windup();
     if (argc == 4 && !strcmp(argv[1], "--headless-grenade")) {
         test_disc_grenade(argv[2], argv[3]);
         test_disc_hand_throw_order(argv[2]);

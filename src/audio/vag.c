@@ -394,7 +394,8 @@ u32 q2_spu_adpcm_validate(const u8 *adpcm, u32 size)
     if (!adpcm)
         return 0;
 
-    for (off = 0; off + SPU_BLOCK_SIZE <= size; off += SPU_BLOCK_SIZE) {
+    for (off = 0; off <= size && size - off >= SPU_BLOCK_SIZE;
+         off += SPU_BLOCK_SIZE) {
         u8 shift  = adpcm[off] & 0x0F;
         u8 filter = adpcm[off] >> 4;
         u8 flags  = adpcm[off + 1];
@@ -428,7 +429,7 @@ u32 q2_spu_voice_block(q2_spu_voice *v, s16 *out)
         return 0;
 
     off = v->off;
-    if (off + SPU_BLOCK_SIZE > v->size) {
+    if (off > v->size || v->size - off < SPU_BLOCK_SIZE) {
         v->done = true;
         return 0;
     }

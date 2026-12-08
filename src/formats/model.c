@@ -225,19 +225,27 @@ bool q2_model_class_bodges_transparent(const char *name)
 
 s32 q2_model_bank_find(const q2_model_bank *bank, const char *name)
 {
-    u32 i;
+    u32 i, cursor = 0;
 
     if (!bank || !name || !name[0])
         return -1;
 
     for (i = 0; i < bank->count; i++) {
-        q2_model probe;
+        const u8 *p = bank->data + cursor;
+        char probe_name[13];
+        u32 ofs_end = q2_rd_u32(p + 0x3C);
 
-        if (q2_model_get(bank, i, &probe) != Q2_OK)
-            continue;
+        memcpy(probe_name, p + 0x08, 12);
+        probe_name[12] = '\0';
+        if (name_matches(probe_name, name)) {
+            q2_model probe;
 
-        if (name_matches(probe.hdr.name, name))
-            return (s32)i;
+            if (q2_model_get(bank, i, &probe) == Q2_OK)
+                return (s32)i;
+        }
+        if (ofs_end == 0)
+            break;
+        cursor += ofs_end;
     }
     return -1;
 }
@@ -327,7 +335,8 @@ bool q2_model_get_draw_order(const q2_model *m, u32 index,
 
     if (!m || !out || index >= Q2_MODEL_DRAW_ORDERS || !m->hdr.ofs_block_a)
         return false;
-    if (m->hdr.ofs_block_a + Q2_MODEL_DRAW_ORDER_TABLE > m->size)
+    if (m->hdr.ofs_block_a > m->size ||
+        m->size - m->hdr.ofs_block_a < Q2_MODEL_DRAW_ORDER_TABLE)
         return false;
 
     e = m->base + m->hdr.ofs_block_a + (size_t)index * 8;
@@ -371,7 +380,8 @@ u32 q2_model_draw_sequence_from(const q2_model *m,
         return 0;
 
     /* The stream may not leave the model's own image. */
-    if (m->hdr.ofs_block_a + ord->offset >= m->size)
+    if (m->hdr.ofs_block_a >= m->size ||
+        ord->offset >= m->size - m->hdr.ofs_block_a)
         return 0;
     stream = m->base + m->hdr.ofs_block_a + ord->offset;
     limit  = m->size - (m->hdr.ofs_block_a + ord->offset);
@@ -442,20 +452,23 @@ bool q2_model_draw_order_select(const q2_model *m, const s32 dir[3],
     /* Block B is the one header offset InitialiseModelFile leaves relative, so
      * its chain links are offsets from the block, as the console adds them. */
     if (m->hdr.ofs_block_b &&
-        m->hdr.ofs_block_b + 2u * Q2_MODEL_DRAW_ORDERS <= m->size) {
+        m->hdr.ofs_block_b <= m->size &&
+        m->size - m->hdr.ofs_block_b >= 2u * Q2_MODEL_DRAW_ORDERS) {
         const u8 *b    = m->base + m->hdr.ofs_block_b;
         u32       node = q2_rd_u16(b + 2u * octant);
         u32       hops = 0;
 
         while (node != 0 && hops++ < 256) {
-            u32 at = m->hdr.ofs_block_b + node;
-            u32 head, count, k;
+            u32 at, head, count, k, stream_off;
 
-            if (at + 4u > m->size)
+            if (node > m->size - m->hdr.ofs_block_b)
+                break;
+            at = m->hdr.ofs_block_b + node;
+            if (m->size - at < 4u)
                 break;
             head  = q2_rd_u16(m->base + at);
             count = head & 0x7Fu;
-            if (at + 4u + 4u * count > m->size)
+            if (m->size - at - 4u < 4u * count)
                 break;
 
             for (k = 0; k < count; k++) {
@@ -470,9 +483,12 @@ bool q2_model_draw_order_select(const q2_model *m, const s32 dir[3],
                     /* The node's own stream follows its ranges, and the
                      * offset the draw takes is from block A (0x8006A15C..
                      * 0x8006A168: the address less block A's low half). */
+                    stream_off = at + 4u + 4u * count;
+                    if (!m->hdr.ofs_block_a || stream_off < m->hdr.ofs_block_a ||
+                        stream_off - m->hdr.ofs_block_a > 0xFFFFu)
+                        return false;
                     out->start  = (u16)(head >> 7);
-                    out->offset = (u16)(at + 4u + 4u * count -
-                                        m->hdr.ofs_block_a);
+                    out->offset = (u16)(stream_off - m->hdr.ofs_block_a);
                     return true;
                 }
             }
@@ -532,7 +548,7 @@ static bool move_span(const q2_model *m, u32 *begin, u32 *end)
 {
     if (!m || m->hdr.ofs_block_d == 0)
         return false;
-    if (m->hdr.ofs_block_d + 20 > m->size)
+    if (m->hdr.ofs_block_d > m->size || m->size - m->hdr.ofs_block_d < 20u)
         return false;
 
     *begin = m->hdr.ofs_block_d;
@@ -548,9 +564,9 @@ bool q2_model_move_get(const q2_model *m, u32 index, q2_model_move *out)
     if (!out || !move_span(m, &begin, &end))
         return false;
 
-    at = begin + index * 20;
-    if (at + 20 > end)
+    if (index >= (end - begin) / 20u)
         return false;
+    at = begin + index * 20u;
 
     p = m->base + at;
 
@@ -656,7 +672,7 @@ static bool anim_read(const q2_model *m, u32 offset, u32 end, q2_model_anim *out
 {
     const u8 *p;
 
-    if (offset + 8 > end)
+    if (offset > end || end - offset < 8u)
         return false;
 
     p = m->base + offset;
@@ -669,7 +685,7 @@ static bool anim_read(const q2_model *m, u32 offset, u32 end, q2_model_anim *out
      * walk spin, so treat it as malformed rather than empty. */
     if (out->frames == 0)
         return false;
-    if (offset + 8 + (size_t)out->frames * 4 > end)
+    if ((size_t)out->frames * 4u > (size_t)(end - offset - 8u))
         return false;
 
     return true;
@@ -784,24 +800,26 @@ bool q2_model_anim_at_held(const q2_model *m, u32 tick, q2_model_anim *out,
 bool q2_model_anim_by_length(const q2_model *m, u32 frames, u32 skip,
                              q2_model_anim *out)
 {
-    u32 i, n, seen = 0;
+    u32 begin, end, offset, seen = 0;
+    q2_model_anim a;
 
-    if (!m || frames == 0)
+    if (!m || frames == 0 || !anim_span(m, &begin, &end))
         return false;
 
-    n = q2_model_anim_count(m);
-    for (i = 0; i < n; i++) {
-        q2_model_anim a;
-
-        if (!q2_model_anim_get(m, i, &a))
+    offset = begin;
+    for (;;) {
+        if (!anim_read(m, offset, end, &a))
             break;
-        if (a.frames != frames)
-            continue;
-        if (seen++ < skip)
-            continue;
-        if (out)
-            *out = a;
-        return true;
+        if (a.frames == frames) {
+            if (seen++ >= skip) {
+                if (out)
+                    *out = a;
+                return true;
+            }
+        }
+        if (a.next == 0 || a.next > end - offset)
+            break;
+        offset += a.next;
     }
 
     return false;
@@ -809,25 +827,42 @@ bool q2_model_anim_by_length(const q2_model *m, u32 frames, u32 skip,
 
 u32 q2_model_anim_count(const q2_model *m)
 {
+    u32 begin, end, offset, n = 0;
     q2_model_anim clip;
-    u32 n = 0;
 
-    while (q2_model_anim_get(m, n, &clip))
+    if (!m || !anim_span(m, &begin, &end))
+        return 0;
+
+    offset = begin;
+    for (;;) {
+        if (!anim_read(m, offset, end, &clip))
+            break;
         n++;
+        if (clip.next == 0 || clip.next > end - offset)
+            break;
+        offset += clip.next;
+    }
     return n;
 }
 
 u32 q2_model_anim_base(const q2_model *m, const q2_model_anim *clip)
 {
+    u32 begin, end, offset, base = 0;
     q2_model_anim at;
-    u32 n, base = 0;
 
-    if (!clip)
+    if (!m || !clip || !anim_span(m, &begin, &end))
         return 0;
-    for (n = 0; q2_model_anim_get(m, n, &at); n++) {
+
+    offset = begin;
+    for (;;) {
+        if (!anim_read(m, offset, end, &at))
+            break;
         if (at.offset == clip->offset)
             return base;
         base += (u32)at.frames * Q2_MODEL_TICKS_PER_FRAME;
+        if (at.next == 0 || at.next > end - offset)
+            break;
+        offset += at.next;
     }
     return 0;
 }

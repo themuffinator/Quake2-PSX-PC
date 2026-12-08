@@ -508,7 +508,7 @@ typedef struct q2_entity_world {
     s32 level_time;     /* 0x800AEBAC, 300 ticks to the second */
     s32 dt;             /* 0x800B2DB4, this tick's advance     */
 
-    bool deathmatch;    /* 0x800AEBCC */
+    bool deathmatch;    /* 0x800AEBCC (LevelIsMultiPlayer) */
     bool weapons_stay;  /* 0x800B3360 */
     u32  cheats;        /* the GAME VARIABLES bits at 0x800B29EC */
 

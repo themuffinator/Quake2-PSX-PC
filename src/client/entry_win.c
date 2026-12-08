@@ -52,7 +52,8 @@ static int run_client(int argc, char **argv)
         if (!strcmp(argv[i], "--developer")) developer = true;
         if (!strcmp(argv[i], "--headless") || !strcmp(argv[i], "--version") ||
             !strcmp(argv[i], "-v") || !strcmp(argv[i], "--help") ||
-            !strcmp(argv[i], "-h") || !strcmp(argv[i], "--report")) cli = true;
+            !strcmp(argv[i], "-h") || !strcmp(argv[i], "--report") ||
+            !strcmp(argv[i], "--zone-probe")) cli = true;
     }
     console = GetConsoleWindow() != NULL;
     if (!console && (developer || cli)) console = AttachConsole(ATTACH_PARENT_PROCESS) != 0;
@@ -61,6 +62,17 @@ static int run_client(int argc, char **argv)
         bind_output(stdout, output, console);
         bind_output(stderr, errors, console);
         if (console) { SetConsoleOutputCP(CP_UTF8); setvbuf(stdout, NULL, _IONBF, 0); }
+        else if (!redirected(errors) && !cli) {
+            char *dir = SDL_GetPrefPath("", "Q2PSX-PC");
+            if (dir) {
+                snprintf(log_path, sizeof(log_path), "%sq2psx.log", dir);
+                SDL_free(dir);
+                if (freopen(log_path, "w", stderr))
+                    setvbuf(stderr, NULL, _IONBF, 0);
+                else
+                    log_path[0] = '\0';
+            }
+        }
     } else if (!cli) {
         char *dir = SDL_GetPrefPath("", "Q2PSX-PC");
         if (dir) {
@@ -68,7 +80,12 @@ static int run_client(int argc, char **argv)
             SDL_free(dir);
             if (freopen(log_path, "w", stderr)) {
                 setvbuf(stderr, NULL, _IONBF, 0);
-                if (freopen("NUL", "w", stdout)) _dup2(_fileno(stderr), _fileno(stdout));
+                if (freopen("NUL", "w", stdout)) {
+                    _dup2(_fileno(stderr), _fileno(stdout));
+                    setvbuf(stdout, NULL, _IONBF, 0);
+                }
+            } else {
+                log_path[0] = '\0';
             }
         }
     }

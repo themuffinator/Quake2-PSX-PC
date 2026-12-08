@@ -688,10 +688,6 @@ u32 q2_model_build_ot(const q2_model_instance *inst,
     if (stats)
         memset(stats, 0, sizeof(*stats));
 
-    memset(window, 0, sizeof(window));
-    memset(built, 0, sizeof(built));
-    memset(companion, 0, sizeof(companion));
-
     reorder = (m->hdr.num_faces <= Q2_MODEL_MAX_FACES);
 
     /* 0x8006A874: `lh v1, 0xFC(obj); beq v1, 4096` is the one test between an
@@ -857,6 +853,19 @@ u32 q2_model_build_ot(const q2_model_instance *inst,
      * soldier is backing off under attack_state 1 and while a corpse slides,
      * both of which are meant to be backwards.
      */
+    /* Clear only the scratch slots and face-pointer slots this model can touch,
+     * and only after area culling has accepted the instance. */
+    {
+        u32 scratch_n = (m->scratch_size > 0 && m->scratch_size <= Q2_MODEL_SCRATCH_MAX)
+                      ? m->scratch_size : Q2_MODEL_SCRATCH_MAX;
+        memset(window, 0, (size_t)scratch_n * sizeof(window[0]));
+        if (reorder && m->hdr.num_faces > 0) {
+            memset(built, 0, (size_t)m->hdr.num_faces * sizeof(built[0]));
+            if (fading)
+                memset(companion, 0, (size_t)m->hdr.num_faces * sizeof(companion[0]));
+        }
+    }
+
     instance_spin(inst, spin);
 
     /*
@@ -883,10 +892,46 @@ u32 q2_model_build_ot(const q2_model_instance *inst,
     tint[1] = inst->tint[1];
     tint[2] = inst->tint[2];
 
+    if (inst->light) {
+        gte_set_colour_matrix(gte, &inst->light->colour);
+        gte_set_back_colour(gte, inst->light->back[0],
+                            inst->light->back[1], inst->light->back[2]);
+    }
+    if (!inst->pose) {
+        /* Static models have identity part rotation and zero part offset:
+         * set rotation, light directions, and translation once for all parts. */
+        gte_matrix gm;
+        s32 offset[3], camera_space[3];
+
+        memcpy(gm.m, world, sizeof(gm.m));
+        gte_set_rotation(gte, &gm);
+        if (inst->light) {
+            gte_matrix lm;
+            u32 j;
+
+            memset(&lm, 0, sizeof(lm));
+            for (j = 0; j < Q2_LIGHT_ACTIVE_MAX && j < inst->light->active; j++) {
+                s32 in[3], out[3];
+                int c;
+
+                for (c = 0; c < 3; c++)
+                    in[c] = inst->light->dir[j][c];
+                matrix_apply_t(spin_unscaled, in, out);
+                for (c = 0; c < 3; c++)
+                    lm.m[j][c] = (s16)out[c];
+            }
+            gte_set_light_matrix(gte, &lm);
+        }
+        offset[0] = inst->origin[0] - cam->pos[0];
+        offset[1] = inst->origin[1] - cam->pos[1];
+        offset[2] = inst->origin[2] - cam->pos[2];
+        matrix_apply(view, offset, camera_space);
+        gte_set_translation(gte, camera_space[0], camera_space[1],
+                            camera_space[2]);
+    }
+
     for (part = 0; part < m->hdr.num_parts; part++) {
         q2_model_part p;
-        s16 rot[3][3], composed[3][3];
-        s32 local[3], camera_space[3];
         u32 v;
 
         if (!q2_model_get_part(m, part, &p))
@@ -896,90 +941,58 @@ u32 q2_model_build_ot(const q2_model_instance *inst,
             stats->parts++;
 
         if (inst->pose) {
+            s16 rot[3][3], composed[3][3];
+            s32 local[3], model_space[3], offset[3], camera_space[3];
             s16 q[4];
+            gte_matrix gm;
+
             memcpy(q, inst->pose[part].q, sizeof(q));
             q2_quat_to_matrix(rot, q);
             local[0] = inst->pose[part].t[0];
             local[1] = inst->pose[part].t[1];
             local[2] = inst->pose[part].t[2];
-        } else {
-            memset(rot, 0, sizeof(rot));
-            rot[0][0] = rot[1][1] = rot[2][2] = (s16)Q2_ONE_12;
-            local[0] = local[1] = local[2] = 0;
-        }
 
-        /* Vertices are part-local, so the part's rotation applies first and the
-         * camera's after it. */
-        matrix_mul(composed, world, rot);
-        {
-            gte_matrix gm;
+            /* Vertices are part-local, so the part's rotation applies first and the
+             * camera's after it. */
+            matrix_mul(composed, world, rot);
             memcpy(gm.m, composed, sizeof(gm.m));
             gte_set_rotation(gte, &gm);
-        }
 
-        /*
-         * The light matrix, and why it is composed differently from the
-         * rotation matrix.
-         *
-         * 0x800B1F90 builds both from the part's quaternion and one of the
-         * caller's two matrices, and the two callers' matrices differ by
-         * exactly the VIEW rotation: positions use view x entity (the draw
-         * context's +140), normals use the entity's own matrix alone (its +96).
-         * That asymmetry is correct rather than an oversight — the light
-         * directions this module is handed are in WORLD space, so rotating them
-         * into the camera as well would make a model's shading swing as the
-         * player turned.
-         *
-         * So: rows of the light matrix are the world-space directions carried
-         * through the instance matrix and then the part's, which is what
-         * 0x800B21B8 does with three MVMVAs against the already-composed
-         * matrix.
-         */
-        if (inst->light) {
-            s16 basis[3][3];
-            gte_matrix lm;
-            u32 j;
+            if (inst->light) {
+                s16 basis[3][3];
+                gte_matrix lm;
+                u32 j;
 
-            /* Unscaled, and INVERTED below: `basis` carries part-local to
-             * world, and what a world-space light direction needs is the trip
-             * the other way. See matrix_apply_t. */
-            matrix_mul(basis, spin_unscaled, rot);
-            memset(&lm, 0, sizeof(lm));
+                /* Unscaled, and INVERTED below: `basis` carries part-local to
+                 * world, and what a world-space light direction needs is the trip
+                 * the other way. See matrix_apply_t. */
+                matrix_mul(basis, spin_unscaled, rot);
+                memset(&lm, 0, sizeof(lm));
 
-            for (j = 0; j < Q2_LIGHT_ACTIVE_MAX; j++) {
-                s32 in[3], out[3];
-                int c;
+                for (j = 0; j < Q2_LIGHT_ACTIVE_MAX; j++) {
+                    s32 in[3], out[3];
+                    int c;
 
-                if (j >= inst->light->active)
-                    break;
+                    if (j >= inst->light->active)
+                        break;
 
-                for (c = 0; c < 3; c++)
-                    in[c] = inst->light->dir[j][c];
-                matrix_apply_t(basis, in, out);
-                for (c = 0; c < 3; c++)
-                    lm.m[j][c] = (s16)out[c];
+                    for (c = 0; c < 3; c++)
+                        in[c] = inst->light->dir[j][c];
+                    matrix_apply_t(basis, in, out);
+                    for (c = 0; c < 3; c++)
+                        lm.m[j][c] = (s16)out[c];
+                }
+
+                gte_set_light_matrix(gte, &lm);
             }
 
-            gte_set_light_matrix(gte, &lm);
-            gte_set_colour_matrix(gte, &inst->light->colour);
-            gte_set_back_colour(gte, inst->light->back[0],
-                                inst->light->back[1], inst->light->back[2]);
-        }
-
-        /* The part's translation is in model space: rotate it by the model's
-         * own matrix, offset by where the model stands, and express the result
-         * in camera space, because the GTE adds translation after rotating. */
-        {
-            s32 model_space[3], offset[3];
-
-            /* The same scaled instance matrix the vertices went through, so the
-             * offset shrinks with the model. */
+            /* The part's translation is in model space: rotate it by the model's
+             * own matrix, offset by where the model stands, and express the result
+             * in camera space, because the GTE adds translation after rotating. */
             matrix_apply(spin, local, model_space);
-
             offset[0] = inst->origin[0] + model_space[0] - cam->pos[0];
             offset[1] = inst->origin[1] + model_space[1] - cam->pos[1];
             offset[2] = inst->origin[2] + model_space[2] - cam->pos[2];
-
             matrix_apply(view, offset, camera_space);
             gte_set_translation(gte, camera_space[0], camera_space[1],
                                 camera_space[2]);
@@ -1306,7 +1319,7 @@ u32 q2_model_build_ot(const q2_model_instance *inst,
             /* 0x800B1D94 splices the silhouette in front of its GT4 in the
              * chain; an unkeyed link prepends, so linking it second puts it
              * there and it draws first. */
-            if (companion[face])
+            if (fading && companion[face])
                 link_face(ot, companion[face], bucket, batch);
         }
     }

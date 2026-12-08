@@ -6,11 +6,14 @@
 
 s16 q2_spu_gaussian(const s16 history[4], u32 fraction)
 {
-    u32 i = (fraction >> 4) & 255;
+    u32 i;
+    s32 sum;
+    if (!history) return 0;
+    i = (fraction >> 4) & 255;
     /* Retain one guard bit per product, then discard it after addition.
      * Shifting every tap by 15 independently loses that bit four times.
      * The hardware captures in test_spu.c distinguish these operations. */
-    s32 sum = ((s32)spu_gauss[255 - i] * history[0]) >> 14;
+    sum = ((s32)spu_gauss[255 - i] * history[0]) >> 14;
     sum += ((s32)spu_gauss[511 - i] * history[1]) >> 14;
     sum += ((s32)spu_gauss[256 + i] * history[2]) >> 14;
     sum += ((s32)spu_gauss[i] * history[3]) >> 14;
@@ -22,6 +25,7 @@ void q2_spu_envelope_step(q2_spu_envelope *e)
     u32 shift, bits = 0, increment;
     bool decrease = false, exponential = false, frozen = false;
     s32 step;
+    if (!e) return;
     switch (e->phase) {
     case Q2_SPU_ATTACK:
         shift = (e->adsr1 >> 10) & 31;
@@ -79,6 +83,7 @@ void q2_spu_envelope_step(q2_spu_envelope *e)
 void q2_spu_player_start(q2_spu_player *p, const u8 *data, u32 size,
                          u16 pitch, u16 adsr1, u16 adsr2)
 {
+    if (!p) return;
     memset(p, 0, sizeof(*p));
     q2_spu_voice_start(&p->dec, data, size);
     p->pitch = pitch;
@@ -90,6 +95,7 @@ void q2_spu_player_start(q2_spu_player *p, const u8 *data, u32 size,
 
 void q2_spu_player_key_off(q2_spu_player *p)
 {
+    if (!p) return;
     if (p->active && p->env.phase != Q2_SPU_RELEASE) {
         p->env.phase = Q2_SPU_RELEASE;
         p->env.counter = 0;
@@ -99,7 +105,7 @@ void q2_spu_player_key_off(q2_spu_player *p)
 s16 q2_spu_player_next(q2_spu_player *p)
 {
     s32 sample;
-    if (!p->active) return 0;
+    if (!p || !p->active) return 0;
     /* The pitch register is 4.12 in units of source samples per output
      * clock; bits 4..11 of its fractional accumulator index the filter.
      * Hardware caps a 16-bit pitch at four source samples per clock. */
@@ -118,7 +124,9 @@ s16 q2_spu_player_next(q2_spu_player *p)
                 return 0;
             }
         }
-        memmove(p->history, p->history + 1, 3 * sizeof(s16));
+        p->history[0] = p->history[1];
+        p->history[1] = p->history[2];
+        p->history[2] = p->history[3];
         p->history[3] = p->block[p->index++];
     }
     sample = ((s32)q2_spu_gaussian(p->history, p->counter) * p->env.level) >> 15;
@@ -131,7 +139,7 @@ s16 q2_spu_player_next(q2_spu_player *p)
 s16 q2_spu_player_sample(q2_spu_player *p, u32 output_rate)
 {
     s32 out;
-    if (!output_rate) return 0;
+    if (!p || !output_rate) return 0;
     if (output_rate == Q2_SPU_OUTPUT_RATE) return q2_spu_player_next(p);
     if (!p->output_ready) {
         p->previous = q2_spu_player_next(p);
@@ -151,5 +159,6 @@ s16 q2_spu_player_sample(q2_spu_player *p, u32 output_rate)
 
 bool q2_spu_player_alive(const q2_spu_player *p)
 {
+    if (!p) return false;
     return p->active || p->previous != 0 || p->next != 0;
 }

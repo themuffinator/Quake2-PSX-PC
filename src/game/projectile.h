@@ -330,8 +330,22 @@ typedef struct q2_projectile {
     bool walk_pending; /* deferred from the combat tick to the slot walk */
 } q2_projectile;
 
-#define Q2_PROJ_NODE_UNKNOWN (-1)
-#define Q2_PROJ_NODE_HELD    (-2)
+#define Q2_PROJ_NODE_UNKNOWN    (-1)
+#define Q2_PROJ_NODE_HELD       (-2)
+#define Q2_PROJ_NODE_BFG_WINDUP (-3)  /* PrimaryBFG state 1: hidden, waits for vm frame 6 */
+#define Q2_PROJ_NODE_BFG_READY  (-4)  /* PrimaryBFG state 2: hidden, launches next tick   */
+
+/* PrimaryBFG state 2 view kick duration at 0x8004B7DC (`level_time + 150`). */
+#define Q2_BFG_KICK_TIME        150
+#define Q2_BFG_KICK_PITCH       (-91)
+
+static inline bool q2_projectile_is_hidden(const q2_projectile *p)
+{
+    return p && ((p->kind == Q2_PROJ_HAND_GRENADE && p->node == Q2_PROJ_NODE_HELD) ||
+                 (p->kind == Q2_PROJ_BFG &&
+                  (p->node == Q2_PROJ_NODE_BFG_WINDUP ||
+                   p->node == Q2_PROJ_NODE_BFG_READY)));
+}
 
 #define Q2_PROJ_MAX 32
 
@@ -403,6 +417,9 @@ s32 q2_projectile_launch(q2_projectiles *list, const q2_fire_result_v2 *fire,
  * this owner has no live held grenade. `cook_dt` is added as 6*dt to the raw
  * charge after copying the view weapon's world position. */
 s32 q2_projectile_hand_held_index(const q2_projectiles *list, s32 owner);
+s32 q2_projectile_bfg_pending_index(const q2_projectiles *list, s32 owner);
+void q2_projectile_bfg_commit(q2_projectile *p, const s32 origin[3],
+                              const s16 aim[3], s32 node, s32 now);
 s32 q2_projectile_hand_charge(const q2_projectiles *list, s32 owner);
 bool q2_projectile_hand_update(q2_projectiles *list, s32 owner,
                                const s32 attached_pos[3], s32 cook_dt);

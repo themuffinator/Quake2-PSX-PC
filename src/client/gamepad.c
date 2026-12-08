@@ -102,10 +102,15 @@ int q2_gamepads_event(q2_gamepads *pads, const SDL_Event *event)
         mask = event->gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? Q2_PAD_L2 :
                event->gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER ? Q2_PAD_R2 : 0;
         if (mask) {
-            if (event->gaxis.value > 8192) {
-                pads->pressed[pi] |= mask & ~pads->held[pi];
+            if (event->gaxis.value > 10240) {
+                u32 newly = mask & ~pads->held[pi];
+                pads->pressed[pi] |= newly;
+                pads->menu_pressed[pi] |= newly;
                 pads->held[pi] |= mask;
-            } else pads->held[pi] &= ~mask;
+                if (newly) pads->prompt_id = event->gaxis.which;
+            } else if (event->gaxis.value < 6144) {
+                pads->held[pi] &= ~mask;
+            }
         }
         return pi;
     }
@@ -179,21 +184,29 @@ int q2_gamepads_primary(const q2_gamepads *pads, bool multiplayer)
 u32 q2_gamepads_read(const q2_gamepads *pads, int pi, int style,
                      q2_pad_state *axes)
 {
+    s8 lx, ly, rx, ry;
     u32 buttons;
-    if (pi < 0 || pi >= Q2_SIM_MAX_PLAYERS || !pads->id[pi]) return 0;
-    axes->lx = stick(pads->axis[pi][SDL_GAMEPAD_AXIS_LEFTX]);
-    axes->ly = stick(pads->axis[pi][SDL_GAMEPAD_AXIS_LEFTY]);
-    axes->rx = stick(pads->axis[pi][SDL_GAMEPAD_AXIS_RIGHTX]);
-    axes->ry = stick(pads->axis[pi][SDL_GAMEPAD_AXIS_RIGHTY]);
+    if (axes) axes->lx = axes->ly = axes->rx = axes->ry = 0;
+    if (!pads || pi < 0 || pi >= Q2_SIM_MAX_PLAYERS || !pads->id[pi]) return 0;
+    lx = stick(pads->axis[pi][SDL_GAMEPAD_AXIS_LEFTX]);
+    ly = stick(pads->axis[pi][SDL_GAMEPAD_AXIS_LEFTY]);
+    rx = stick(pads->axis[pi][SDL_GAMEPAD_AXIS_RIGHTX]);
+    ry = stick(pads->axis[pi][SDL_GAMEPAD_AXIS_RIGHTY]);
+    if (axes) {
+        axes->lx = lx;
+        axes->ly = ly;
+        axes->rx = rx;
+        axes->ry = ry;
+    }
     buttons = pads->held[pi] | pads->pressed[pi];
     /* Retail RIGHT STICK moves with the D-pad. The otherwise unused left
      * stick also feeds those four buttons on the host. BOTH STICKS retains
      * the original split-axis layout, including yaw on the left stick. */
     if (style == Q2_PAD_STYLE_RIGHT_STICK) {
-        if (axes->lx < 0) buttons |= Q2_PAD_LEFT;
-        if (axes->lx > 0) buttons |= Q2_PAD_RIGHT;
-        if (axes->ly < 0) buttons |= Q2_PAD_UP;
-        if (axes->ly > 0) buttons |= Q2_PAD_DOWN;
+        if (lx < 0) buttons |= Q2_PAD_LEFT;
+        if (lx > 0) buttons |= Q2_PAD_RIGHT;
+        if (ly < 0) buttons |= Q2_PAD_UP;
+        if (ly > 0) buttons |= Q2_PAD_DOWN;
     }
     return buttons;
 }

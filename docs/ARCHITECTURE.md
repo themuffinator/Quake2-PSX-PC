@@ -116,11 +116,15 @@ table, the viewport layouts and the frame lock. It is the reason `render` grew a
 clip rectangle and a drawing offset, and the reason `psx_ot` grew a window — on
 the console those are not conveniences but the mechanism, because split screen
 is one table walked once with draw-env packets inside it changing the clip.
-`audio` has SPU-ADPCM for sound effects and CD-XA ADPCM for streamed music; plain
-PCM for the CD audio track is not wired up. `game` is the reimplemented simulation, and
-it also owns the modules that turn data into primitives: `world.c` for brush
-geometry, `modeldraw.c` for posed models and `effect.c` for the presentation
-layer. `client` is the SDL3 host.
+`audio` has SPU-ADPCM with native Gaussian interpolation and ADSR envelopes for
+sound effects, and CD-XA ADPCM with the seven-phase 25-tap resampler for
+streamed music and movies; plain PCM for the CD audio track is not wired up
+(neither catalogued retail disc plays it — see `AUDIO-AUDIT.md`). `game` is the
+reimplemented simulation, and it also owns the modules that turn data into
+primitives: `world.c` for brush geometry, `modeldraw.c` for posed models and
+`effect.c` for the presentation layer. `client` is the SDL3 host, including the
+disc selector launcher, gamepad/rumble handling, and the OpenGL 3.3 display
+path (with optional CRT and bloom shaders).
 
 `effect.c` is in `game` rather than in `render` on purpose. An effect is spawned
 by a gameplay event and integrated by the gameplay clock — the console puts its
@@ -198,17 +202,19 @@ statement the build system can evaluate rather than an assertion in a document.
 
 | Layer | State |
 |---|---|
-| `common` | working — types, fixed point, fixed-point trig, SHA-256 |
-| `disc` | working — cue/bin, iso, ISO9660, Form 1/2, SYSTEM.CNF |
-| `build` | working — PAL build fingerprinted and catalogued |
-| `formats` | container, level schema, vertex pool, scene/geometry, collision, spawns, lights, models and their animation |
-| `psx` | GTE and ordering table implemented; needs conformance tests |
-| `render` | software rasteriser working; world and models textured |
-| `audio` | sound bank and SPU-ADPCM working; XA music and CD-DA not started |
-| `game` | zone loading, OT construction, model drawing, the simulation, the effects, and the multiplayer session |
-| `client` | SDL3 client flies through a zone at the console's own resolution |
+| `common` | working — types, fixed point, fixed-point trig, SHA-256, game variables |
+| `disc` | working — cue/bin, iso, physical CD drive, ISO9660, Form 1/2, SYSTEM.CNF |
+| `build` | working — PAL (SLES-01534) and USA (SLUS-00757) builds catalogued with layout translation, PS-X EXE loader, and R3000A disassembler |
+| `formats` | container, level schema, textures/VRAM, vertex pool, scene/geometry, collision, spawns, lights, scripts, models and animation, STX movies |
+| `psx` | GTE and GPU ordering table implemented with conformance and golden-vector tests |
+| `render` | software PSX rasteriser (with SSE2 fast paths and fuzzed parity checks) and CPU CRT post-processing |
+| `screen` | display/draw environments, double buffer, split-screen viewports, fades, water wobble, and frame lock |
+| `menu` | front-end, pause, options, credits, player setup, unlock tiers, and memory-card UI state machines |
+| `audio` | sound banks, SPU-ADPCM with Gaussian filtering and ADSR envelopes, CD-XA ADPCM with 25-tap interpolation, and 44.1 kHz mixer |
+| `game` | full zone loading, OT construction, model drawing, simulation, AI/creatures, weapons, movers, native mission hooks, effects, saves, and 1–4 player multiplayer |
+| `client` | playable SDL3 client with disc launcher, OpenGL 3.3 CRT/bloom display, DualShock rumble, movies, split-screen, and headless capture/test harness |
 
-Validated against the PAL disc (`q2psx-inspect verify` and `audio`):
+Validated against the PAL and USA discs (`q2psx-inspect verify`, `exe`, `weapons`, and `audio`):
 
 ```
 COMMON.DAT : 49 resolved
@@ -227,59 +233,47 @@ largest bank : FRAGTOWE, 522000 bytes against 520176 usable
 not in sound RAM: FRAGTOWE sound 59 "fem_drown", SECURITY sound 64 "mal_pn100_1"
 ```
 
-Geometry renders end to end. Across 19 maps spanning a 2-quad stub to a
-5,875-quad level, every quad transforms and emits with none rejected.
-
 ## What is genuinely known versus assumed
 
 Worth stating plainly, because a reimplementation built on a confident guess is
 worse than one built on an acknowledged gap.
 
-**Established by evidence across the whole disc:**
+**Established by evidence across the whole disc and retail executable:**
 
-- The `.DAT` container, including the nameless end sentinel.
-- The complete chunk name set for COMMON.DAT (14, plus one map-specific extra)
-  and ZONE*.DAT (12 mandatory, 2 optional), and the fact that chunk *order* is
-  not stable while the *name set* is closed.
-- The `Points` chunk: a grouped vertex pool, 12 bytes per point, exact size
-  agreement on all 115 zones and coherent level-shaped bounding boxes.
-- The disc's identity: serial, executable hash, volume timestamp.
+- The `.DAT` container, including the nameless end sentinel, and the closed
+  chunk name sets for `COMMON.DAT` and `ZONE*.DAT`.
+- The disc's identity, boot executable layout translation (PAL SLES-01534 and
+  USA SLUS-00757), and embedded gameplay/weapon/shock/menu tables.
+- Texture layout, VRAM placement (verified across all 530 rectangles of 45 maps
+  on both discs), CLUTs, and palette animation.
+- `Points`, `Scene` nodes, `MapMod` quads, dynamic light/subdivision accounting,
+  and `SortData` region sorting.
+- `CastList` models, posed animation, view-weapon placement, and fading-model
+  ghost rendering.
+- Collision hulls, plane normals and points, solid-box movers/rotators, the
+  frame-swapped actor bump list, and the world coordinate/physics scale.
+- The `Events` script bytecode, `UserFuncs` trigger-volume primitives
+  (`INCROUCH`, `INLOWCROUCH`, `INWATER`, `UNDERWATER`, `DONTJUMP`), and native
+  per-level `LevelBin` mission hooks.
+- Sound banks, VAG/SPU-ADPCM decoding with Gaussian/ADSR processing, CD-XA
+  music/movie audio, and STX film playback.
+- Lockstep `QuakeLoop` equivalence (`rand()` stream, player state, and creature
+  state) across all six attract demos (three PAL, three USA).
 
-- `Scene` nodes and `MapMod` quads: 17,035 nodes and 274,936 quads with zero
-  violations of the size identities, re-derived independently before being
-  committed to.
-- The collision hull layout, including its size equation and sentinel.
-- Collision plane normals as 1.3.12 unit vectors.
-- The sound bank, the VAG headers' big-endianness, and SPU-ADPCM.
-- Spawn points and lights, the latter confirmed by an arithmetic invariant
-  between two of their own fields.
+**Still unmeasured or intentionally bounded (see [`FUNCTIONAL-AUDIT.md`](FUNCTIONAL-AUDIT.md)):**
 
-**Not yet established:**
-
-- The texture codec. Every texture on the disc is behind it, so nothing can be
-  drawn textured. This is the single biggest gap.
-- The `CastList` face vertex-index base, so no models.
-- The world coordinate scale relative to PC Quake II, so no correct physics.
-- The `Events` operand encoding, so no doors, lifts or level progression.
-- The three trailing bytes on each point. They read as a reverse index into
-  `MapMod` corners and hold for 99.971% of entries, which is close enough to be
-  suggestive and far enough from 100% that they should be rebuilt at load time
-  rather than trusted.
-- Collision plane *points* are only 95.6% confirmed. Player movement must not be
-  built on them until that reaches 100%.
-
-**Closed since this list was written**, and worth recording because both closed
-the same way — by looking outside the executable:
-
-- The `UserFuncs` primitive a trigger volume calls is now resolved from its
-  record, so `INCROUCH`, `INLOWCROUCH`, `INWATER`, `UNDERWATER` and `DONTJUMP`
-  come from the level data rather than from a caller-supplied flag. That also
-  settles "`entity+0x98 & 0x20000` is never set": nothing in the *binary* sets
-  it, and 52 volumes across 15 maps do.
-- `client+0x156`'s three timed halfwords are the **view kicks**, not a wobble:
-  three amplitudes with three deadlines and three decay periods, composed into
-  the camera's angles at `0x80038260`.
+- Paired retail hardware frame captures (for visual pixel-level verification of
+  near-eye geometry, translucency, water, split-screen, and NTSC output) and
+  GPU cycle/DMA/scanout timing.
+- Independent hardware measurements for final mixed audio amplitude, XA
+  waveform/device conversion, remaining SPU key-on transitions, and movie A/V
+  phase.
+- Physical controller ergonomics/rumble and host audio device hot-plug latency.
+- Explicit signed-off host/port deviations (ordinary host save containers,
+  optional CRT/bloom shaders, adaptive widescreen, unit-5 camera, and
+  uninitialized-stack / recycled-edict edge cases — see [`RELEASING.md`](RELEASING.md)).
 
 The reverse-engineering findings, with per-field confidence markers, live in
-[`FORMATS.md`](FORMATS.md); the prioritised gaps are in
-[`openquestions.md`](openquestions.md).
+[`FORMATS.md`](FORMATS.md); detailed parity status and open verification items
+are in [`FUNCTIONAL-AUDIT.md`](FUNCTIONAL-AUDIT.md),
+[`RENDERER-AUDIT.md`](RENDERER-AUDIT.md), and [`AUDIO-AUDIT.md`](AUDIO-AUDIT.md).

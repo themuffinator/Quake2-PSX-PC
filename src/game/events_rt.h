@@ -181,9 +181,10 @@ typedef struct q2_event_rt {
      * What the ZONEGATE handler needs in order to REFUSE, which is the half
      * this port never had. 0x80027784 hands its 12-byte name to 0x80079178,
      * and that function answers 0 — no gate at all — in exactly two cases:
-     * 0x8007917C reads 0x800AEBCC and bails in deathmatch, and 0x800791E0
-     * compares the name against the resident zone's at 0x800E465C and bails
-     * on a match. Both are owner knowledge, so both are owner-supplied.
+     * 0x8007917C reads LevelIsMultiPlayer (0x800AEBCC) and bails in
+     * multiplayer, and 0x800791E0 compares the name against the resident
+     * zone's at 0x800E465C and bails on a match. Both are owner knowledge, so
+     * both are owner-supplied.
      *
      * `current_zone` is the index of the zone the runtime is resident in.
      * -1 means "the owner does not know", which is the standalone default and

@@ -488,7 +488,8 @@ static q2_event_outcome run_item(q2_event_rt *rt, const q2_event_item *item)
          * The two refusals inside 0x80079178, which this port did not have:
          *
          *  - 0x8007917C `lw v0,0x800AEBCC` / 0x8007919C `bne v0,zero` — in
-         *    deathmatch the request returns 0 outright and no gate happens.
+         *    multiplayer (LevelIsMultiPlayer) the request returns 0 outright
+         *    and no gate happens.
          *  - 0x800791E0 `jal 0x8006DBC0(sp+16, 0x800E465C)` / 0x800791E8
          *    `xori v0,v0,1` — the name is compared against the RESIDENT zone's
          *    and a match returns 0 (the compare answers 1 on equal; the xori
