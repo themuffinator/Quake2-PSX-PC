@@ -1174,7 +1174,7 @@ def build_discord_mosaic(
     return canvas.convert("RGB")
 
 
-def build_contact_sheet(items: list[tuple[str, Path]], fonts: FontBank, pal: dict[str, tuple[int, int, int]]) -> Image.Image:
+def build_contact_sheet(items: list[tuple[str, Path]], fonts: FontBank, pal: dict[str, tuple[int, int, int]], version: str) -> Image.Image:
     """Overview visual index sheet of all generated promo graphics."""
     cols = 3
     cw, ch = 560, 360
@@ -1190,7 +1190,7 @@ def build_contact_sheet(items: list[tuple[str, Path]], fonts: FontBank, pal: dic
     d.rectangle([0, 0, W, 6], fill=pal["violet"])
     d.rectangle([0, head_h - 3, W, head_h], fill=pal["blue"])
     d.text((pad, 20), "Q2PSX-PC  /  PROMO VISUAL KIT", font=fonts.get("menu", 38), fill=pal["white"])
-    d.text((pad, 68), "Curated launch & v0.4.0 assets for Reddit, Discord & ModDB — generated from headless 0.4.0 captures", font=fonts.get("body", 17), fill=pal["steel"])
+    d.text((pad, 68), f"Curated launch & v{version} assets for Reddit, Discord & ModDB — generated from headless {version} captures", font=fonts.get("body", 17), fill=pal["steel"])
 
     f_lbl = fonts.get("mono_bold", 15)
     f_dim = fonts.get("mono", 13)
@@ -1382,7 +1382,7 @@ def main(argv: list[str] | None = None) -> int:
         "reddit/05_q2psx_weapons_and_flares.png",
         build_reddit_slide(
             5, 6,
-            "Disassembly-Driven Reconstruction · v0.4.0",
+            f"Disassembly-Driven Reconstruction · v{version}",
             "Console-accurate weapons, native PS1 lens flares & tick-accurate demos",
             "BOSS1 electric railgun spiral & BASE1 source-linked lens flare — verified against PAL & US executables",
             framed_rail_flare, fonts, pal,
@@ -1416,7 +1416,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # 6. Contact sheet
     sheet_items = [(rel, dest) for rel, dest, _ in outputs if not rel.startswith("moddb/q2psx_moddb_header_940") and not rel.startswith("moddb/q2psx_moddb_news_thumb") and not rel.startswith("discord/q2psx_discord_embed")]
-    sheet = build_contact_sheet(sheet_items, fonts, pal)
+    sheet = build_contact_sheet(sheet_items, fonts, pal, version)
     sheet_path = args.out / "q2psx_promo_contact_sheet.png"
     sheet.save(sheet_path, optimize=True)
     print(f"  wrote    {'q2psx_promo_contact_sheet.png':48s} {sheet.size[0]}x{sheet.size[1]}")

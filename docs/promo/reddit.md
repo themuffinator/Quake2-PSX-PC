@@ -1,4 +1,4 @@
-# Reddit Promo Pack — Q2PSX-PC (`v0.4.0` Launch)
+# Reddit Promo Pack — Q2PSX-PC (`v0.5.0` Launch)
 
 Modeled on openQ4's high-engagement `r/quake` and `r/boomershooters` milestone posts: lead visually with a clean, uniform 16:9 image gallery, put download links and clear honest details in the immediate top-level OP comment (or body text on text-enabled galleries), and adapt the angle to what each subreddit cares about most.
 
@@ -10,7 +10,7 @@ All six slides under `.branding/promo/reddit/` are rendered at exact `1600×900`
 
 | Slide | Local file (`.branding/promo/reddit/`) | Short Reddit slide caption (≤ 180 chars) |
 | --- | --- | --- |
-| 1 | `01_q2psx_hero_launch.png` | Q2PSX-PC 0.4.0 — native PC recreation of Hammerhead's 1999 PlayStation Quake II (Windows, Linux, macOS, GPLv2). |
+| 1 | `01_q2psx_hero_launch.png` | Q2PSX-PC 0.5.0 — native PC recreation of Hammerhead's 1999 PlayStation Quake II (Windows, Linux, macOS, GPLv2). |
 | 2 | `02_q2psx_widescreen_atmosphere.png` | SECURITY in auto-expanded widescreen: authentic 15-bit RGB555 affine software rendering with fitted HUD. |
 | 3 | `03_q2psx_crt_bloom_compare.png` | Clean 15-bit software output vs. optional GPU CRT emulation & scene-only bloom (both off by default; HUD stays sharp). |
 | 4 | `04_q2psx_four_player_splitscreen.png` | Local 2–4 player split-screen Deathmatch, Team Deathmatch & Versus on MATRIX5 (mouse/keyboard + gamepads). |
@@ -25,8 +25,8 @@ All six slides under `.branding/promo/reddit/` are rendered at exact `1600×900`
 
 ### Title options (pick one)
 
-- **Recommended:** `Q2PSX-PC 0.4.0 — Play Hammerhead's 1999 PlayStation Quake II natively on PC (widescreen, 4P split-screen, optional CRT/bloom, Windows/Linux/macOS)`
-- **Shorter punchy:** `Q2PSX-PC 0.4.0 is out: a native PC recreation of Quake II for the PlayStation (bring your own disc)`
+- **Recommended:** `Q2PSX-PC 0.5.0 — Play Hammerhead's 1999 PlayStation Quake II natively on PC (widescreen, 4P split-screen, optional CRT/bloom, Windows/Linux/macOS)`
+- **Shorter punchy:** `Q2PSX-PC 0.5.0 is out: a native PC recreation of Quake II for the PlayStation (bring your own disc)`
 
 ### Body / Immediate Top-Level OP Comment
 
@@ -35,7 +35,7 @@ Hey r/quake — I'm the developer behind **openQ4**, and I've also been building
 
 For anyone who never played the PS1 release (or remembers it fondly), Hammerhead's Quake II isn't just a shrunk-down PC port — it has its own multi-zone level layouts, distinct blue/violet lighting and source-linked lens flares, different encounter pacing, its own front end, and 4-player split-screen multiplayer.
 
-**v0.4.0** is out now for **Windows x64, Linux x64, and macOS Apple silicon**.
+**v0.5.0** is out now for **Windows x64, Linux x64, and macOS Apple silicon**.
 
 ### What works right now
 - **Full campaign & presentation:** Single-player campaign, mission computer orders, unit-end uplink sequences, STX movies, XA music, 44.1 kHz SPU audio (Gaussian filter + ADSR), and quick-save/load.
@@ -44,18 +44,18 @@ For anyone who never played the PS1 release (or remembers it fondly), Hammerhead
 - **Modern controls + DualShock rumble:** Native WASD + mouse look, automatic controller support, and the console's own DualShock vibration patterns (shots, hits, explosions, Tank Commander footsteps).
 - **Built-in disc selector:** Launch `q2psx` (or drop a `.cue` onto `q2psx.exe` on Windows) and pick your disc image or optical drive.
 
-### Highlights in v0.4.0
-- **Much faster software rendering & loads:** Two rasteriser passes cut gameplay CPU cost roughly in half (pixel-for-pixel identical), and levels load in about half the CPU time.
-- **Disassembly-verified gameplay parity:** Exact muzzle projection and pitch alignment, console-order actor bump lists, console zone-gate creature/corpse persistence, `Grenade3` fuse/throw/rumble timing, ghost transparency fades, textured tumbling debris shards, and 4-frame teleporter fades. All 6 retail attract demos (3 PAL, 3 USA) replay tick-for-tick against the disc's own code.
-- **Split-screen polish:** Per-pauser pause menu ownership, per-player lost-pad recovery, and consistent death-cam roll across every viewport.
-- **Sanitizer-clean:** Full test suite and disc sweeps pass MSVC ASan, GCC/Clang ASan+UBSan, and Clang MSan cleanly.
+### Highlights in v0.5.0
+- **Native BFG10K & full bump-list parity:** The BFG10K now charges, cancels on death, launches from the console's exact muzzle offset, spends cells, and applies the native pitch/roll view kick on the console's tick. Every remaining actor collision, projectile sweep, BFG beam search, and blocked mover (including crush damage across all players & creatures) now uses the console's frame-swapped bump list.
+- **Much faster rendering, CRT, bloom, video & audio — pixel-for-pixel identical:** Unlocked the SSE2 & specialised 4-bit software rasteriser paths when bloom separation is active, cut GPU CRT cost by ~2.3× and CPU CRT by ~2×, vectorised CD-XA audio resampling with SSE2, and sped up STX movie decoding and model/world draws.
+- **Launcher & gamepad polish:** Browsed/dropped discs survive F5 refreshes and drive hot-plugs, missing 16px disc-font glyphs fall back cleanly for special characters in filenames, minimising the launcher no longer exits with an error, and L2/R2 analog triggers use hysteresis to stop chatter.
+- **Hardened core & tick-accurate attract demos:** All 6 retail attract demos (3 PAL, 3 USA) replay tick-for-tick against the discs' own code, backed by bounds/overflow/UB fixes across the core libraries and OpenGL/Windows entry paths.
 
 ### Requirements & honest caveats
 - **No game data is included.** You need your own PlayStation Quake II disc or raw **CUE + BIN** image (`SLES-01534` Europe or `SLUS-00757` USA; raw 2352-byte images preserve XA music and films). PC and N64 versions are not supported.
 - **Work in progress toward 1.0:** Local split-screen only (no online/LAN multiplayer). Hardware-only measurements (retail PS1 GPU timing, final audio levels, movie A/V phase, physical DualShock verification) remain on the post-1.0 list.
 
 ### Links
-- **Download v0.4.0:** https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.4.0
+- **Download v0.5.0:** https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.5.0
 - **GitHub & Source (GPLv2):** https://github.com/themuffinator/Quake2-PSX-PC
 - **Discord (DarkMatter community):** https://discord.gg/T32mFejwR4
 - **Bug reports & feedback:** https://github.com/themuffinator/Quake2-PSX-PC/issues
@@ -71,7 +71,7 @@ Every release archive includes an offline `USER-GUIDE.html` with controls, launc
 
 ### Title
 
-`Q2PSX-PC 0.4.0 — Play Hammerhead's 1999 PlayStation version of Quake II natively on PC with mouse + WASD, widescreen, 4P split-screen & optional CRT/bloom`
+`Q2PSX-PC 0.5.0 — Play Hammerhead's 1999 PlayStation version of Quake II natively on PC with mouse + WASD, widescreen, 4P split-screen & optional CRT/bloom`
 
 ### Body / Top-Level OP Comment
 
@@ -84,13 +84,13 @@ If you've replayed PC Quake II a dozen times (or loved the remaster) and never t
 - **Native mouse + WASD (and gamepads):** Smooth mouse look, wheel weapon switching, quick-save/load (`F9`/`F10`), and real DualShock rumble patterns on controllers.
 - **Authentic PS1 look, modern display comfort:** Keeps the crunchy 15-bit RGB555 affine software renderer (no perspective-correct cheat), expands smoothly to widescreen (`--aspect auto`) or stays `4:3`, and adds optional **CRT emulation + scene-only bloom** (both off by default, HUD stays crisp).
 - **Full campaign + 4-player local split-screen:** Campaign, movies, XA music, mission briefings, plus 2–4 player Deathmatch, Team Deathmatch, and Versus on one screen.
-- **New in v0.4.0:** Much faster software rasterisation and level loads, exact console muzzle/aim pitch, see-through fading ghosts, textured tumbling shards, tick-accurate retail attract demos, and cleaner split-screen pause/pad handling.
+- **New in v0.5.0:** Console-accurate BFG10K charge/fire/kick and full frame-swapped bump-list collision parity, ~2× faster CPU CRT and ~2.3× faster GPU CRT + bloom-split SSE2 rasterisation, faster STX video and SSE2 XA audio, plus launcher and analog-trigger reliability fixes.
 
 ### What you need
 - Your own PS1 **Quake II** disc or raw **CUE + BIN** dump (`SLES-01534` PAL or `SLUS-00757` USA). **No game files are included** (PC and N64 versions don't work).
 - Local split-screen only (no online multiplayer).
 
-**Download v0.4.0:** https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.4.0
+**Download v0.5.0:** https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.5.0
 **Source (GPLv2):** https://github.com/themuffinator/Quake2-PSX-PC
 **Community Discord:** https://discord.gg/T32mFejwR4
 ```
@@ -103,7 +103,7 @@ If you've replayed PC Quake II a dozen times (or loved the remaster) and never t
 
 ### Title
 
-`Q2PSX-PC 0.4.0 — Native PC recreation of Hammerhead's 1999 PS1 Quake II (SLES-01534 & SLUS-00757), with 15-bit affine renderer, 4P split-screen & DualShock rumble`
+`Q2PSX-PC 0.5.0 — Native PC recreation of Hammerhead's 1999 PS1 Quake II (SLES-01534 & SLUS-00757), with 15-bit affine renderer, 4P split-screen & DualShock rumble`
 
 ### Body / Top-Level OP Comment
 
@@ -115,14 +115,14 @@ I've been working on **Q2PSX-PC**, an open-source native PC recreation (C11 + SD
 ### Preservation & accuracy focus
 - **Authentic PS1 rendering character:** Software GPU retains affine texture mapping, 15-bit RGB555 output, ordered dithering, native source-linked lens flares, 16-shadow frame cap, and additive ghost fades. Supports classic `4:3` or auto-expanded widescreen plus optional CRT & scene-only bloom (off by default).
 - **Audio & FMV straight from raw Mode 2 sectors:** 44.1 kHz SPU voice decoding with Gaussian filtering and ADSR envelopes, XA music interpolation, and `.STX` intro/outro movies.
-- **Disassembly-verified gameplay (v0.4.0):** All 6 retail attract demos (3 PAL, 3 USA) replay tick-for-tick against the disc's own code. v0.4.0 also brings console-exact weapon muzzle transforms, actor bump-list ordering, compact zone-gate respawn records, `Grenade3` fuse/throw/rumble timing, and ~2× faster software rasterisation (byte-identical to the reference loop).
-- **Full 2–4 player local split-screen & DualShock patterns:** Transcribes all 16 `ShockData` vibration envelopes (weapons, hits, explosions, Tank Commander footsteps) to modern gamepads, alongside native mouse/keyboard support.
+- **Disassembly-verified gameplay (v0.5.0):** All 6 retail attract demos (3 PAL, 3 USA) replay tick-for-tick against the disc's own code. v0.5.0 completes native BFG10K charge/release/view-kick behaviour and moves every remaining projectile/actor/mover collision query onto the console's frame-swapped bump list, alongside bit-identical SIMD/GPU CRT/STX/XA speedups.
+- **Full 2–4 player local split-screen & DualShock patterns:** Transcribes all 16 `ShockData` vibration envelopes (weapons, hits, explosions, Tank Commander footsteps) to modern gamepads, alongside native mouse/keyboard support and L2/R2 trigger hysteresis.
 
 ### Honest limitations
 - Still pre-1.0: measurements requiring capture off real retail PS1 hardware (GPU scanout timing, final audio levels, movie A/V phase, physical DualShock comparison) are tracked separately as post-1.0 qualification.
 - **No game assets included** — bring your own PAL or USA disc (raw 2352-byte CUE+BIN recommended for XA music and movies; physical CD drives also supported on Windows/Linux).
 
-**Download v0.4.0:** https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.4.0
+**Download v0.5.0:** https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.5.0
 **GitHub (GPLv2):** https://github.com/themuffinator/Quake2-PSX-PC
 **Discord (DarkMatter):** https://discord.gg/T32mFejwR4
 ```
@@ -135,7 +135,7 @@ I've been working on **Q2PSX-PC**, an open-source native PC recreation (C11 + SD
 
 ### Title
 
-`Q2PSX-PC 0.4.0 — Play Hammerhead's 1999 PlayStation edition of Quake II natively on PC (widescreen, mouse/KB, 4-player split-screen, optional CRT & bloom)`
+`Q2PSX-PC 0.5.0 — Play Hammerhead's 1999 PlayStation edition of Quake II natively on PC (widescreen, mouse/KB, 4-player split-screen, optional CRT & bloom)`
 
 ### Comment
 
@@ -144,7 +144,7 @@ I've been working on **Q2PSX-PC**, an open-source native PC recreation (C11 + SD
 
 Point it at your own PS1 disc or CUE/BIN image (`SLES-01534` Europe or `SLUS-00757` USA — no game data is included) to play the full PS1 campaign, movies, XA soundtrack, and 2–4 player local split-screen natively with mouse + WASD or gamepads, widescreen or `4:3`, and optional CRT emulation & scene-only bloom.
 
-- **Download v0.4.0:** https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.4.0
+- **Download v0.5.0:** https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.5.0
 - **Source & docs:** https://github.com/themuffinator/Quake2-PSX-PC
 - **Discord:** https://discord.gg/T32mFejwR4
 ```

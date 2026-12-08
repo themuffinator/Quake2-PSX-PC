@@ -1,6 +1,6 @@
 # ModDB Promo Pack — Q2PSX-PC
 
-Complete setup copy for creating the **Q2PSX-PC** ModDB profile, uploading curated artwork/screenshots, and publishing the `v0.4.0` launch news article.
+Complete setup copy for creating the **Q2PSX-PC** ModDB profile, uploading curated artwork/screenshots, and publishing the `v0.5.0` launch news article.
 
 ---
 
@@ -46,7 +46,7 @@ Developed by Hammerhead in 1999, Quake II for the PlayStation is far more than a
 
 ---
 
-### Key Features (`v0.4.0`)
+### Key Features (`v0.5.0`)
 
 - **Native PC & Modern Display Support:** Runs in a resizable window with `--aspect auto` expanded widescreen FOV, or traditional `--aspect 4:3` console proportions.
 - **Authentic PlayStation Visuals + Optional Enhancements:** The software GPU deliberately retains affine texture mapping, ordered dithering, 15-bit RGB555 colour, and native PS1 lens flares. Optional **CRT emulation** (scanlines, phosphor grille, curvature) and **scene-only GPU bloom** (keeps HUD text sharp) are switchable under **OPTIONS → VIDEO OPTIONS** and off by default.
@@ -54,7 +54,7 @@ Developed by Hammerhead in 1999, Quake II for the PlayStation is far more than a
 - **2–4 Player Local Split-Screen:** Deathmatch, Team Deathmatch, and Versus on one computer. Keyboard + mouse control player one with gamepads on players two through four (or `--gamepad-player-one` for all pads), complete with per-player controller profiles and pause ownership. *(Local only — network play is not available.)*
 - **Mouse, Keyboard & DualShock Rumble:** Full WASD + mouse look, wheel weapon switching, quick-save/quick-load (`F9`/`F10`), automatic gamepad detection, and the console's own 16 DualShock vibration patterns.
 - **Built-In Disc Selector:** Open `q2psx.exe` (or drag-and-drop a `.cue` onto it on Windows) to choose a disc image or optical CD drive. Remembers your last disc and explains clearly if a track file is missing or an unsupported disc is selected.
-- **Disassembly-Driven Fidelity:** All six retail attract demos (three PAL, three USA) replay tick-for-tick against the discs' own code, with console-accurate weapon muzzle points, aim pitch, actor bump lists, zone-gate persistence, and grenade behaviour.
+- **Disassembly-Driven Fidelity:** All six retail attract demos (three PAL, three USA) replay tick-for-tick against the discs' own code, with console-accurate weapon muzzle points, aim pitch, native BFG10K behaviour, complete frame-swapped bump-list collision, zone-gate persistence, and grenade timing.
 
 ---
 
@@ -99,38 +99,37 @@ Q2PSX-PC is an independent open-source project licensed under the GNU General Pu
 
 ---
 
-## 3. Launch News Article — `Q2PSX-PC 0.4.0 Released`
+## 3. Launch News Article — `Q2PSX-PC 0.5.0 Released`
 
-**Article Title:** `Q2PSX-PC 0.4.0 — Play Quake II for the PlayStation Natively on PC`
+**Article Title:** `Q2PSX-PC 0.5.0 — Play Quake II for the PlayStation Natively on PC`
 **Article Thumbnail:** `.branding/promo/moddb/q2psx_moddb_news_thumb_1200x630.png`
-**Summary (≤ 200 chars):** `Q2PSX-PC 0.4.0 brings faster software rendering and loads, console-exact aiming and zone persistence, split-screen refinements, and Windows/Linux/macOS releases.`
+**Summary (≤ 200 chars):** `Q2PSX-PC 0.5.0 brings native BFG10K & bump-list parity, ~2× faster CRT/bloom/STX/XA pipelines, launcher & gamepad polish, and Windows/Linux/macOS builds.`
 
 ```markdown
-**Q2PSX-PC 0.4.0** is now available for **Windows x64, Linux x64, and macOS Apple silicon**.
+**Q2PSX-PC 0.5.0** is now available for **Windows x64, Linux x64, and macOS Apple silicon**.
 
 Q2PSX-PC is an open-source (GPLv2) native PC recreation of **Hammerhead's 1999 PlayStation edition of Quake II**. Bring your own PAL (`SLES-01534`) or USA (`SLUS-00757`) disc or raw CUE/BIN image to experience the PlayStation campaign, movies, XA music, and 2–4 player local split-screen natively with mouse + keyboard or gamepads, expanded widescreen or classic `4:3`, and optional CRT & scene-only bloom.
 
-### What's New in 0.4.0
+### What's New in 0.5.0
 
-#### Performance & Usability
-- **Roughly 2× faster software rendering, pixel-for-pixel identical:** Two optimisation passes (per-triangle state decode, row-based VRAM addressing, and SSE2 fast paths for 4-bit dithered textured spans) cut gameplay CPU cost dramatically while staying byte-identical across test frames and fuzzed packet streams.
-- **Levels load in about half the CPU time** through multi-sector disc reads and cached executable digests.
-- **Clearer disc & CLI diagnostics:** Missing `.bin` tracks are named explicitly, unsupported archives/formats or PC `baseq2` folders explain what went wrong, and dropping a `.cue` onto `q2psx.exe` launches it directly.
+#### Performance & Presentation (Pixel-for-Pixel Identical)
+- **Faster software rendering with bloom active:** Unlocked the specialised 4-bit and SSE2 span/tile raster paths when bloom separation is on (verified across 28,000 fuzzed packets), alongside reciprocal divide tables, early clip rejection, cached per-node world vertices, static-model fast paths, and eliminated per-frame framebuffer copies.
+- **2×–2.3× faster CRT & faster media decoding:** Hoisted loop invariants make CPU CRT roughly 2× faster, OpenGL uniform/FBO caching and `glTexSubImage2D` uploads make GPU CRT roughly 2.3× faster, STX movie decoding adds a 64-bit bitreader, Huffman LUTs and sparse-row IDCT, and CD-XA audio resampling is SSE2-vectorised.
 
-#### Gameplay & Presentation Parity
-- **Shots go where you aim when looking up or down:** Fixed pitch sign alignment between camera, view weapon, and console fire matrices, matching the console's default stick inversion rules too.
-- **Disassembly-verified weapons & combat:** Every shot leaves from the console's exact muzzle point (verified against both PAL and USA discs), bodies block and stop shots using the console's previous-frame slot-order actor list, and hand grenades follow `Grenade3`'s exact fuse, throw, rumble, and sound timing.
-- **Console-accurate zone gates:** Creatures left alive in another zone return freshly spawned from the console's compact respawn record, bodies return on their death clip's final frame, and gibs/dropped pickups stay behind.
-- **Visual details restored:** Fading items and bodies draw as additive see-through ghosts, shattered panes and crates scatter textured tumbling shards, and teleporters run the console's 4-frame weapon fade.
-- **Split-screen polish:** Pause menus belong strictly to the player who paused, disconnected pads are tracked individually, death-cam roll runs at the console's rate in every pane, and player one's controller style survives switching to keyboard.
-- **Sanitizer-clean & tick-accurate demos:** All six retail attract demos replay tick-for-tick against the console's code, and the full suite + disc sweep pass MSVC ASan, GCC/Clang ASan+UBSan, and Clang MSan cleanly.
+#### Gameplay Parity
+- **Native BFG10K behaviour:** Charging spawns the hidden `BFGBlast` entity with its charge rumble, cancels cleanly if you die before release, reveals the ball at the console's exact muzzle offset after frame 6, checks the hull, deducts 50 cells, plays `wep_bfg__f1y`, and applies the native pitch/roll view kick on the same tick.
+- **Complete frame-swapped bump-list parity:** Bolts, BFG sweeps & beam searches, point hits, creature point collisions, and solid-box mover sweeps all read the console's per-frame actor list (`0x800B2B90..0x800B2B98`). Creature-fired BFG beams now damage the player in single-player, timed beams track stable body IDs across frame-list shifts, and blocked movers push, roll back, and deal 30 crush damage to every player and creature.
+
+#### Launcher, Gamepad & Stability Polish
+- **Smarter disc selector & gamepad handling:** Browsed and dropped disc images survive F5 refreshes and drive hot-plugs, missing 16px disc-font glyphs fall back cleanly for filenames with `_`, `[`, `]`, `+`, or `=`, minimising the launcher no longer exits with an error, and L2/R2 analog triggers apply hysteresis to prevent chatter.
+- **Core library & client hardening:** Fixed bounds, overflow, NULL-guard, OpenGL error-drain, path normalisation, and Windows entry-point edge cases across the engine.
 
 ### Download & Join the Community
-- **Download Q2PSX-PC 0.4.0:** https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.4.0
+- **Download Q2PSX-PC 0.5.0:** https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.5.0
 - **Source & Full Changelog:** https://github.com/themuffinator/Quake2-PSX-PC
 - **DarkMatter Discord:** https://discord.gg/T32mFejwR4
 
-*(Remember: no game data is included — supply your own PlayStation Quake II disc or raw CUE/BIN image. Saves from 0.3.0 still load in 0.4.0.)*
+*(Remember: no game data is included — supply your own PlayStation Quake II disc or raw CUE/BIN image.)*
 ```
 
 ---
@@ -144,8 +143,8 @@ Upload these generated files from `.branding/promo/` into the corresponding ModD
 | **Profile Header** | `moddb/q2psx_moddb_header_940x370.png` *(or HiDPI `1920x756`)* | `940×370` / `1920×756` | Q2PSX-PC — Quake II for the PlayStation, Native on PC |
 | **Profile Boxart / Cover** | `moddb/q2psx_moddb_boxart_600x800.png` | `600×800` | Q2PSX-PC Cover Art |
 | **Profile Avatar / Icon** | `brand/q2psx_avatar_square.png` | `1080×1080` | Q2PSX-PC Project Emblem |
-| **News Article Thumbnail** | `moddb/q2psx_moddb_news_thumb_1200x630.png` | `1200×630` | Q2PSX-PC 0.4.0 Release Banner |
-| **Gallery 01 (Hero)** | `brand/q2psx_hero_1920x1080.png` | `1920×1080` | Q2PSX-PC 0.4.0 — Native PC recreation of Hammerhead's 1999 PS1 Quake II |
+| **News Article Thumbnail** | `moddb/q2psx_moddb_news_thumb_1200x630.png` | `1200×630` | Q2PSX-PC 0.5.0 Release Banner |
+| **Gallery 01 (Hero)** | `brand/q2psx_hero_1920x1080.png` | `1920×1080` | Q2PSX-PC 0.5.0 — Native PC recreation of Hammerhead's 1999 PS1 Quake II |
 | **Gallery 02 (Widescreen)** | `framed/q2psx_framed_security_wide.png` | `1686×985` | SECURITY in auto-expanded widescreen — authentic 15-bit affine software rendering |
 | **Gallery 03 (CRT + Bloom)** | `framed/q2psx_framed_crt_bloom_compare.png` | `1664×658` | Clean 15-bit software output vs. optional CRT emulation & scene-only GPU bloom (HUD unblurred) |
 | **Gallery 04 (4:3 vs Wide)** | `framed/q2psx_framed_aspect_compare.png` | `1674×570` | Classic 4:3 console proportions vs. automatic widescreen FOV expansion |
@@ -156,4 +155,4 @@ Upload these generated files from `.branding/promo/` into the corresponding ModD
 | **Gallery 09 (Launcher & UI)** | `framed/q2psx_framed_launcher_and_title.png` | `1646×640` | Built-in disc selector launcher alongside the reconstructed PlayStation title menu |
 | **Gallery 10 (Mission UI)** | `framed/q2psx_framed_mission_panel.png` | `1686×985` | BASE0 — original PlayStation mission computer briefing panel |
 
-*Tip:* ModDB also accepts raw unmodified captures if you prefer borderless full-screen lightbox shots — all 12 clean `0.4.0` captures are saved separately in `.branding/promo/captures/`.
+*Tip:* ModDB also accepts raw unmodified captures if you prefer borderless full-screen lightbox shots — all 12 clean `0.5.0` captures are saved separately in `.branding/promo/captures/`.

@@ -1,6 +1,6 @@
 # Q2PSX-PC Promotional Kit
 
-Curated launch and `v0.4.0` promotional package for **Reddit**, **Discord**, and **ModDB**, structured around the openQ4 community release style and grounded in [`docs/DESIGN.md`](../DESIGN.md) and [`docs/releases/0.4.0.md`](../releases/0.4.0.md).
+Curated launch and `v0.5.0` promotional package for **Reddit**, **Discord**, and **ModDB**, structured around the openQ4 community release style and grounded in [`docs/DESIGN.md`](../DESIGN.md) and [`docs/releases/0.5.0.md`](../releases/0.5.0.md).
 
 ## What is in this kit
 
@@ -9,12 +9,12 @@ Curated launch and `v0.4.0` promotional package for **Reddit**, **Discord**, and
 | [`reddit.md`](reddit.md) | Ready-to-post submissions for `r/quake`, `r/boomershooters`, `r/psx`, and `r/pcgaming` / `r/retrogaming`, plus the 6-slide gallery order and slide captions. |
 | [`discord.md`](discord.md) | DarkMatter Discord launch announcement, external retro/Quake server showcase snippets, and attachment recommendations. |
 | [`discord-release-embed.json`](discord-release-embed.json) | Ready-to-send Discord webhook embed payload modeled on openQ4's automated release announcements. |
-| [`moddb.md`](moddb.md) | Full ModDB profile metadata, page description, launch news article for `v0.4.0`, and media upload mapping. |
+| [`moddb.md`](moddb.md) | Full ModDB profile metadata, page description, launch news article for `v0.5.0`, and media upload mapping. |
 | [`../../scripts/build_promo_kit.py`](../../scripts/build_promo_kit.py) | Reproducible capture + composition script that builds all local visual assets into `.branding/promo/`. |
 
 ## Visual assets (local, gitignored)
 
-Per [`scripts/check_paths.py`](../../scripts/check_paths.py), no rendered frames or artwork are tracked in Git. All visual assets are generated locally in `.branding/promo/` from deterministic `--headless` captures of the staged `0.4.0` client (`.install/q2psx.exe`) using your disc (`.install/disc/game.cue`).
+Per [`scripts/check_paths.py`](../../scripts/check_paths.py), no rendered frames or artwork are tracked in Git. All visual assets are generated locally in `.branding/promo/` from deterministic `--headless` captures of the staged `0.5.0` client (`.install/q2psx.exe`) using your disc (`.install/disc/game.cue`).
 
 To regenerate the entire visual kit from scratch (fresh headless captures + all composed graphics):
 
@@ -54,20 +54,20 @@ Review every generated file at a glance in `.branding/promo/q2psx_promo_contact_
 | `framed/q2psx_framed_crt_bloom_compare.png` | `1664×658` (RGBA) | Exact-aspect side-by-side: `CLEAN 15-BIT SOFTWARE` vs `OPTIONAL CRT + SCENE BLOOM`. |
 | `framed/q2psx_framed_aspect_compare.png` | `1674×570` (RGBA) | Exact-aspect side-by-side: `CLASSIC 4:3 CONSOLE` vs `AUTO WIDESCREEN FOV`. |
 | `framed/q2psx_framed_launcher_and_title.png` | `1646×640` (RGBA) | Framed built-in disc selector beside the reconstructed PlayStation title screen. |
-| `captures/*.png` | `1600×899`, `1200×900`, `960×600` | Unmodified deterministic `0.4.0` engine captures for ModDB raw gallery uploads or press requests. |
+| `captures/*.png` | `1600×899`, `1200×900`, `960×600` | Unmodified deterministic `0.5.0` engine captures for ModDB raw gallery uploads or press requests. |
 
 ## Core links used across the campaign
 
 - **GitHub Repository:** `https://github.com/themuffinator/Quake2-PSX-PC`
-- **Downloads (v0.4.0 / Latest):** `https://github.com/themuffinator/Quake2-PSX-PC/releases/latest`
-- **v0.4.0 Release Notes:** `https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.4.0`
+- **Downloads (v0.5.0 / Latest):** `https://github.com/themuffinator/Quake2-PSX-PC/releases/latest`
+- **v0.5.0 Release Notes:** `https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.5.0`
 - **Issue Tracker:** `https://github.com/themuffinator/Quake2-PSX-PC/issues`
 - **DarkMatter Discord:** `https://discord.gg/T32mFejwR4`
 - **ModDB Page:** *(add your ModDB URL once approved and published, then replace `[MODDB_URL]` in the Reddit/Discord posts if desired)*
 
 ## Recommended rollout order
 
-1. **Publish the ModDB profile & `v0.4.0` launch article first.** ModDB moderation takes time to approve a new page; once live, you can include the ModDB mirror link alongside GitHub in Reddit and Discord posts.
+1. **Publish the ModDB profile & `v0.5.0` launch article first.** ModDB moderation takes time to approve a new page; once live, you can include the ModDB mirror link alongside GitHub in Reddit and Discord posts.
 2. **Announce in the DarkMatter Discord** (`discord.md` + `discord-release-embed.json`) so existing openQ4 / DarkMatter players can test, share impressions, and seed early feedback.
 3. **Post on `r/quake` first**, using the 6-slide image gallery (`reddit/01_*.png` .. `06_*.png`) plus the prepared top-level comment immediately after posting.
 4. **Follow up 12–24 hours later on `r/boomershooters` and `r/psx`** (tailored titles and angles in `reddit.md` — avoid copy-pasting identical text across subreddits so posts feel native to each community).

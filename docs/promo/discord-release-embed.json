@@ -1,11 +1,11 @@
 {
   "username": "Q2PSX-PC Releases",
-  "content": "🚀 **Q2PSX-PC 0.4.0** is out — Quake II for the PlayStation, native on PC!",
+  "content": "🚀 **Q2PSX-PC 0.5.0** is out — Quake II for the PlayStation, native on PC!",
   "embeds": [
     {
-      "title": "Q2PSX-PC 0.4.0",
-      "url": "https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.4.0",
-      "description": "A native PC recreation of **Hammerhead's 1999 PlayStation edition of Quake II**, written in C11 + SDL3. Reads your own PAL (`SLES-01534`) or USA (`SLUS-00757`) PlayStation disc or raw CUE/BIN image — no game data is included.\n\n## Highlights\n\n- ⚡ **Much faster frames & loads:** Two software-GPU optimisation passes cut gameplay CPU cost roughly in half (pixel-for-pixel identical), and levels load in about half the CPU time.\n- 🎯 **Console-exact aim & gameplay:** Every shot leaves from the console's muzzle point and matches the console's pitch, actor bump-list order, zone-gate creature/corpse records, and `Grenade3` fuse/throw/rumble timing.\n- 🖥️ **Widescreen & optional CRT / bloom:** Auto-expanding FOV or classic `4:3`, switchable CRT emulation and scene-only bloom (both off by default; HUD stays sharp).\n- 🎮 **Full campaign & 4P local split-screen:** Movies, XA music, 44.1 kHz SPU audio, mouse + WASD, DualShock vibration patterns, and improved split-screen pause/pad handling.\n\n[Full release notes and downloads](https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.4.0)",
+      "title": "Q2PSX-PC 0.5.0",
+      "url": "https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.5.0",
+      "description": "A native PC recreation of **Hammerhead's 1999 PlayStation edition of Quake II**, written in C11 + SDL3. Reads your own PAL (`SLES-01534`) or USA (`SLUS-00757`) PlayStation disc or raw CUE/BIN image — no game data is included.\n\n## Highlights\n\n- ⚡ **Faster rendering, CRT, bloom, video & audio:** Unlocked SSE2 & specialised 4-bit software rasteriser paths with bloom active, ~2.3× faster GPU CRT, ~2× faster CPU CRT, faster STX movie decoding, and SSE2 CD-XA resampling — pixel-for-pixel identical.\n- 🎯 **Native BFG10K & full bump-list parity:** Console-exact BFG10K charge, muzzle release, cell spend, and pitch/roll view kick, plus every remaining projectile, beam, actor, and mover collision query moved onto the console's frame-swapped bump list.\n- 🖥️ **Widescreen & optional CRT / bloom:** Auto-expanding FOV or classic `4:3`, switchable CRT emulation and scene-only bloom (both off by default; HUD stays sharp).\n- 🎮 **Launcher, gamepad & stability polish:** Persisted disc images across F5/hot-plugs, clean filename glyph fallbacks, L2/R2 analog trigger hysteresis, and core bounds/overflow/UB hardening.\n\n[Full release notes and downloads](https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.5.0)",
       "color": 4416455,
       "image": {
         "url": "attachment://q2psx_discord_embed_card.png"
@@ -13,7 +13,7 @@
       "fields": [
         {
           "name": "Version",
-          "value": "`v0.4.0`",
+          "value": "`v0.5.0`",
           "inline": true
         },
         {
@@ -28,7 +28,7 @@
         },
         {
           "name": "Downloads & Community",
-          "value": "[GitHub Releases (v0.4.0)](https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.4.0)\n[Source & Documentation](https://github.com/themuffinator/Quake2-PSX-PC)\n[DarkMatter Discord](https://discord.gg/T32mFejwR4) · [Report an Issue](https://github.com/themuffinator/Quake2-PSX-PC/issues)",
+          "value": "[GitHub Releases (v0.5.0)](https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.5.0)\n[Source & Documentation](https://github.com/themuffinator/Quake2-PSX-PC)\n[DarkMatter Discord](https://discord.gg/T32mFejwR4) · [Report an Issue](https://github.com/themuffinator/Quake2-PSX-PC/issues)",
           "inline": false
         }
       ],
