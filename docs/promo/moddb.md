@@ -2,7 +2,7 @@
 
 Complete setup copy for creating the **Q2PSX-PC** ModDB profile, uploading curated artwork/screenshots, and publishing the `v0.5.0` launch news article.
 
-**Status:** the profile is live at <https://www.moddb.com/mods/q2psx-pc> (created 8 Dec 2026, owned by the DarkMatter QUAKE group; **Go Live** pressed the same day). Sections 1 and 2, the three form images and six gallery images from section 4 and the three `v0.5.0` builds from section 6 are in place, and the section 5 theme is applied. Still to do: the six gallery images all carry the title "01 q2psx hero launch", so each needs its section 4 caption. A video and the section 3 article are also still recommended.
+**Status:** the profile is live at <https://www.moddb.com/mods/q2psx-pc> (created 8 Dec 2026, owned by the DarkMatter QUAKE group; **Go Live** pressed the same day). Sections 1 and 2, the three form images and the captioned six-image gallery from section 4 and the three `v0.5.0` builds from section 6 are in place, and the section 5 theme is applied. A video and the section 3 article are still recommended.
 
 ---
 
@@ -165,6 +165,19 @@ The wide `940×370` banner and the `600×800` portrait cover do not fit a form s
 | **Gallery 08 (Violet Sky)** | `framed/q2psx_framed_matrix5_sky.png` | `1686×985` | MATRIX5 — signature PlayStation violet sky over rusted industrial walls |
 | **Gallery 09 (Launcher & UI)** | `framed/q2psx_framed_launcher_and_title.png` | `1646×640` | Built-in disc selector launcher alongside the reconstructed PlayStation title menu |
 | **Gallery 10 (Mission UI)** | `framed/q2psx_framed_mission_panel.png` | `1686×985` | BASE0 — original PlayStation mission computer briefing panel |
+
+**Uploaded gallery.** The profile's gallery holds the six `1600×900` Reddit slides from `.branding/promo/reddit/`, not the framed set above. On 8 Dec 2026 each was titled with its slide's headline and described with its [`reddit.md`](reddit.md) caption. The media URLs kept the upload's `01-q2psx-hero-launch` slugs:
+
+| Media URL | File | Title |
+| --- | --- | --- |
+| `01-q2psx-hero-launch` | `01_q2psx_hero_launch.png` | Q2PSX-PC 0.5.0: Quake II for the PlayStation, native on modern PC |
+| `01-q2psx-hero-launch1` | `02_q2psx_widescreen_atmosphere.png` | Hammerhead's 1999 PlayStation edition, expanded to your window |
+| `01-q2psx-hero-launch2` | `03_q2psx_crt_bloom_compare.png` | Clean 15-bit software output or switchable CRT + scene-only bloom |
+| `01-q2psx-hero-launch3` | `04_q2psx_four_player_splitscreen.png` | PlayStation split-screen Deathmatch, Team Deathmatch & Versus |
+| `01-q2psx-hero-launch4` | `05_q2psx_weapons_and_flares.png` | Console-accurate weapons, native PS1 lens flares & tick-accurate demos |
+| `01-q2psx-hero-launch5` | `06_q2psx_launcher_and_title.png` | Built-in disc selector for PAL (SLES-01534) & USA (SLUS-00757) |
+
+Uploading several images at once gave all six the first file's name, so after adding the framed set or any other images, set each one's name and summary through **Edit media**.
 
 *Tip:* ModDB also accepts raw unmodified captures if you prefer borderless full-screen lightbox shots — all 12 clean `0.5.0` captures are saved separately in `.branding/promo/captures/`.
 
