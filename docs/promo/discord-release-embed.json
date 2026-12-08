@@ -1,0 +1,40 @@
+{
+  "username": "Q2PSX-PC Releases",
+  "content": "🚀 **Q2PSX-PC 0.4.0** is out — Quake II for the PlayStation, native on PC!",
+  "embeds": [
+    {
+      "title": "Q2PSX-PC 0.4.0",
+      "url": "https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.4.0",
+      "description": "A native PC recreation of **Hammerhead's 1999 PlayStation edition of Quake II**, written in C11 + SDL3. Reads your own PAL (`SLES-01534`) or USA (`SLUS-00757`) PlayStation disc or raw CUE/BIN image — no game data is included.\n\n## Highlights\n\n- ⚡ **Much faster frames & loads:** Two software-GPU optimisation passes cut gameplay CPU cost roughly in half (pixel-for-pixel identical), and levels load in about half the CPU time.\n- 🎯 **Console-exact aim & gameplay:** Every shot leaves from the console's muzzle point and matches the console's pitch, actor bump-list order, zone-gate creature/corpse records, and `Grenade3` fuse/throw/rumble timing.\n- 🖥️ **Widescreen & optional CRT / bloom:** Auto-expanding FOV or classic `4:3`, switchable CRT emulation and scene-only bloom (both off by default; HUD stays sharp).\n- 🎮 **Full campaign & 4P local split-screen:** Movies, XA music, 44.1 kHz SPU audio, mouse + WASD, DualShock vibration patterns, and improved split-screen pause/pad handling.\n\n[Full release notes and downloads](https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.4.0)",
+      "color": 4416455,
+      "image": {
+        "url": "attachment://q2psx_discord_embed_card.png"
+      },
+      "fields": [
+        {
+          "name": "Version",
+          "value": "`v0.4.0`",
+          "inline": true
+        },
+        {
+          "name": "Platforms",
+          "value": "Windows x64 · Linux x64 · macOS ARM64",
+          "inline": true
+        },
+        {
+          "name": "Licence",
+          "value": "GPLv2 (bring your own PS1 disc)",
+          "inline": true
+        },
+        {
+          "name": "Downloads & Community",
+          "value": "[GitHub Releases (v0.4.0)](https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.4.0)\n[Source & Documentation](https://github.com/themuffinator/Quake2-PSX-PC)\n[DarkMatter Discord](https://discord.gg/T32mFejwR4) · [Report an Issue](https://github.com/themuffinator/Quake2-PSX-PC/issues)",
+          "inline": false
+        }
+      ],
+      "footer": {
+        "text": "Q2PSX-PC — native PC recreation of Quake II for the PlayStation (GPLv2)"
+      }
+    }
+  ]
+}

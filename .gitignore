@@ -60,9 +60,12 @@ compile_commands.json
 /.branding/design/
 # Local reconstructed typefaces and specimens derived from retail references.
 /.branding/fonts/
+# Local promotional captures and composed artwork derived from disc renders.
+/.branding/promo/
 
 # Agent build logs, captures and temporary test profiles.
 /.agents/tmp/
+/.agents/temp/
 
 # Python bytecode, from the release tooling in scripts/ and tools/.
 __pycache__/
