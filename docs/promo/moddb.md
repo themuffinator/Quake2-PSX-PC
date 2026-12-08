@@ -2,7 +2,7 @@
 
 Complete setup copy for creating the **Q2PSX-PC** ModDB profile, uploading curated artwork/screenshots, and publishing the `v0.5.0` launch news article.
 
-**Status:** the profile is live at <https://www.moddb.com/mods/q2psx-pc> (created 8 Dec 2026, owned by the DarkMatter QUAKE group; **Go Live** pressed the same day). Sections 1 and 2, the three form images and the captioned six-image gallery from section 4 and the three `v0.5.0` builds from section 6 are in place, and the section 5 theme is applied. A video and the section 3 article are still recommended.
+**Status:** the profile is live at <https://www.moddb.com/mods/q2psx-pc> (created 8 Dec 2026, owned by the DarkMatter QUAKE group; **Go Live** pressed the same day). Everything in sections 1 to 6 is in place: profile metadata and description, the three form images, the captioned six-image gallery, the section 5 theme, the three `v0.5.0` builds, and the section 3 launch article ([published](https://www.moddb.com/mods/q2psx-pc/news/q2psx-pc-050-play-quake-ii-for-the-playstation-natively-on-pc) 8 Dec 2026 and released everywhere). The profile's own statistics, and the side-column **DOWNLOAD** button that depends on them, refresh on ModDB's schedule, so they lag a new file by some hours. The kit has no video yet; ModDB's videos tab stays empty until one exists.
 
 ---
 
@@ -104,6 +104,7 @@ Q2PSX-PC is an independent open-source project licensed under the GNU General Pu
 ## 3. Launch News Article — `Q2PSX-PC 0.5.0 Released`
 
 **Article Title:** `Q2PSX-PC 0.5.0 — Play Quake II for the PlayStation Natively on PC`
+**Published:** [8 Dec 2026](https://www.moddb.com/mods/q2psx-pc/news/q2psx-pc-050-play-quake-ii-for-the-playstation-natively-on-pc), as **News**, *Release everywhere*, platforms Windows, Mac and Linux, linked to the Q2PSX-PC profile. The published copy follows the text below with these changes: the title uses a colon instead of the dash, filenames and addresses are plain text because ModDB's editor turns inline code into block panels, the download list adds the ModDB files tab, and four gallery images sit between the sections. *Release everywhere* needs at least two images in the article.
 **Article Thumbnail:** `.branding/promo/moddb/q2psx_moddb_news_thumb_1200x630.png`
 **Summary (≤ 200 chars):** `Q2PSX-PC 0.5.0 brings native BFG10K & bump-list parity, ~2× faster CRT/bloom/STX/XA pipelines, launcher & gamepad polish, and Windows/Linux/macOS builds.`
 
