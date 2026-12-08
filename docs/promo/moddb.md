@@ -2,7 +2,7 @@
 
 Complete setup copy for creating the **Q2PSX-PC** ModDB profile, uploading curated artwork/screenshots, and publishing the `v0.5.0` launch news article.
 
-**Status:** the profile is live at <https://www.moddb.com/mods/q2psx-pc> (created 8 Dec 2026, owned by the DarkMatter QUAKE group; **Go Live** pressed the same day). Sections 1 and 2, the three form images and six gallery images from section 4 are in place, and the section 5 theme is applied. Still to do: the six gallery images all carry the title "01 q2psx hero launch", so each needs its section 4 caption. A video, a release upload and the section 3 article are also still recommended.
+**Status:** the profile is live at <https://www.moddb.com/mods/q2psx-pc> (created 8 Dec 2026, owned by the DarkMatter QUAKE group; **Go Live** pressed the same day). Sections 1 and 2, the three form images and six gallery images from section 4 and the three `v0.5.0` builds from section 6 are in place, and the section 5 theme is applied. Still to do: the six gallery images all carry the title "01 q2psx hero launch", so each needs its section 4 caption. A video and the section 3 article are also still recommended.
 
 ---
 
@@ -192,3 +192,22 @@ document.querySelectorAll('style').forEach(e => e.textContent.length > 50000 && 
 ```
 
 A profile in setup mode shows only the header, the summary and the setup steps; the description, the screenshot strip and the two columns appear after **Go Live**. To preview the theme on a page in that state, use any live mod page instead; the console line also removes that page's own theme.
+
+## 6. Release Files
+
+Each release goes on ModDB as one file per platform. The `v0.5.0` builds were added on 8 Dec 2026, and ModDB's MD5 for each matches the GitHub release archive:
+
+| ModDB file | Archive | Platform |
+| --- | --- | --- |
+| [Q2PSX-PC 0.5.0 (Windows x64)](https://www.moddb.com/mods/q2psx-pc/downloads/q2psx-pc-050-windows-x64) | `q2psx-pc-0.5.0-windows-x64.zip` | Windows |
+| [Q2PSX-PC 0.5.0 (Linux x64)](https://www.moddb.com/mods/q2psx-pc/downloads/q2psx-pc-050-linux-x64) | `q2psx-pc-0.5.0-linux-x64.tar.gz` | Linux |
+| [Q2PSX-PC 0.5.0 (macOS Apple silicon)](https://www.moddb.com/mods/q2psx-pc/downloads/q2psx-pc-050-macos-apple-silicon) | `q2psx-pc-0.5.0-macos-arm64.tar.gz` | Mac |
+
+To add a release, open **Add file** on the profile once per archive:
+
+- **Upload file:** click *upload a file from a URL*, paste the GitHub release asset URL (`https://github.com/themuffinator/Quake2-PSX-PC/releases/download/vX.Y.Z/<archive>`) and click **Upload from URL**. ModDB fetches the file itself, so nothing needs downloading first.
+- **Preview image:** `.branding/promo/moddb/q2psx_moddb_logo_1440x1080.png`, the profile logo from section 4. This field has no URL mode.
+- **Schedule release:** choose **Release file immediately**. The form can default to a scheduled date.
+- **Category** *Full Version*, the one matching **Platform**, and the name `Q2PSX-PC X.Y.Z (<platform>)`.
+- **Summary:** text only, 50 to 1000 characters: what the build is, that it needs your own disc, and how to start it.
+- **Description:** the install steps from the GitHub release notes, a few highlights, and the archive's SHA-256. ModDB's editor turns inline code into block panels, so set filenames in bold.
