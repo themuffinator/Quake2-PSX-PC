@@ -2,6 +2,8 @@
 
 Complete setup copy for creating the **Q2PSX-PC** ModDB profile, uploading curated artwork/screenshots, and publishing the `v0.5.0` launch news article.
 
+**Status:** the profile exists at <https://www.moddb.com/mods/q2psx-pc> (created 8 Dec 2026, owned by the DarkMatter QUAKE group) with sections 1, 2 and the three form images from section 4 in place. Before **Go Live** ModDB requires at least five gallery images (section 4); a video, a release upload and the section 3 article are recommended.
+
 ---
 
 ## 1. ModDB Profile Metadata
@@ -138,11 +140,20 @@ Q2PSX-PC is an open-source (GPLv2) native PC recreation of **Hammerhead's 1999 P
 
 Upload these generated files from `.branding/promo/` into the corresponding ModDB slots:
 
-| ModDB Slot | Local file under `.branding/promo/` | Dimensions | Caption / Title on ModDB |
+The **Add Mod** form has three image slots. Use these files for them:
+
+| ModDB form slot | ModDB's guidance | Local file under `.branding/promo/` | Dimensions |
 | --- | --- | --- | --- |
-| **Profile Header** | `moddb/q2psx_moddb_header_940x370.png` *(or HiDPI `1920x756`)* | `940×370` / `1920×756` | Q2PSX-PC — Quake II for the PlayStation, Native on PC |
-| **Profile Boxart / Cover** | `moddb/q2psx_moddb_boxart_600x800.png` | `600×800` | Q2PSX-PC Cover Art |
-| **Profile Avatar / Icon** | `brand/q2psx_avatar_square.png` | `1080×1080` | Q2PSX-PC Project Emblem |
+| **Logo** (shown when browsing mods) | 1024×768 or larger, 8 MB max | `moddb/q2psx_moddb_logo_1440x1080.png` | `1440×1080` |
+| **Icon** | 64×64 or larger, 1 MB max | `moddb/q2psx_moddb_icon_256.png` | `256×256` |
+| **Header** (top of the profile; ModDB draws the title over its lower left) | 950×150, no text, 1 MB max | `moddb/q2psx_moddb_profile_header_950x150.png` | `950×150` |
+
+The wide `940×370` banner and the `600×800` portrait cover do not fit a form slot. Use them as gallery images or inside the description:
+
+| Use | Local file under `.branding/promo/` | Dimensions | Caption / Title on ModDB |
+| --- | --- | --- | --- |
+| **Feature banner** (gallery or description top) | `moddb/q2psx_moddb_header_940x370.png` *(or HiDPI `1920x756`)* | `940×370` / `1920×756` | Q2PSX-PC — Quake II for the PlayStation, Native on PC |
+| **Portrait cover** (gallery) | `moddb/q2psx_moddb_boxart_600x800.png` | `600×800` | Q2PSX-PC Cover Art |
 | **News Article Thumbnail** | `moddb/q2psx_moddb_news_thumb_1200x630.png` | `1200×630` | Q2PSX-PC 0.5.0 Release Banner |
 | **Gallery 01 (Hero)** | `brand/q2psx_hero_1920x1080.png` | `1920×1080` | Q2PSX-PC 0.5.0 — Native PC recreation of Hammerhead's 1999 PS1 Quake II |
 | **Gallery 02 (Widescreen)** | `framed/q2psx_framed_security_wide.png` | `1686×985` | SECURITY in auto-expanded widescreen — authentic 15-bit affine software rendering |

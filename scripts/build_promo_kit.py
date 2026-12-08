@@ -1027,6 +1027,122 @@ def build_moddb_header(
     return Image.alpha_composite(canvas, ov).convert("RGB")
 
 
+def build_moddb_profile_header(
+    sec_im: Image.Image,
+    rail_im: Image.Image,
+    pal: dict[str, tuple[int, int, int]],
+    size: tuple[int, int] = (950, 150),
+) -> Image.Image:
+    """Text-free 950x150 strip for ModDB's profile Header slot.
+
+    ModDB overlays the mod title and the game emblem on the lower left of
+    this image, so the left stays dark and the art sits on the right.
+    Rendered at 2x and downsampled.
+    """
+    W, H = size[0] * 2, size[1] * 2
+    canvas = vertical_gradient(W, H, pal["void"], pal["navy"]).convert("RGBA")
+
+    clean_sec = crop_scene_without_hud(sec_im, 0.80)
+    clean_rail = crop_scene_without_hud(rail_im, 0.80)
+
+    scene_w = int(W * 0.78)
+    scene = fit_cover(clean_sec, scene_w, H, anchor_x=0.55, anchor_y=0.62).convert("RGBA")
+    mask = Image.new("L", (scene_w, 1))
+    mpx = mask.load()
+    fade_px = int(scene_w * 0.55)
+    for x in range(scene_w):
+        t = min(1.0, x / max(1, fade_px))
+        mpx[x, 0] = int(255 * (t * t * (3.0 - 2.0 * t)))
+    canvas.paste(scene, (W - scene_w, 0), mask.resize((scene_w, H)))
+
+    inset_w = int(W * 0.22)
+    skew = int(H * 0.30)
+    rx0 = W - inset_w
+    rail_crop = fit_cover(clean_rail, inset_w + skew, H, anchor_x=0.55, anchor_y=0.58).convert("RGBA")
+    in_mask_ss = Image.new("L", (W * SS, H * SS), 0)
+    ImageDraw.Draw(in_mask_ss).polygon(
+        [((rx0 + skew) * SS, 0), (W * SS, 0), (W * SS, H * SS), (rx0 * SS, H * SS)],
+        fill=255,
+    )
+    rail_full = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    rail_full.paste(rail_crop, (rx0, 0))
+    canvas.paste(rail_full, (0, 0), in_mask_ss.resize((W, H), Image.Resampling.LANCZOS))
+
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    # Darken the lower band where ModDB draws the title and its tab bar.
+    bh = int(H * 0.55)
+    b_grad = Image.new("RGBA", (1, bh))
+    bpx = b_grad.load()
+    for y in range(bh):
+        t = y / max(1, bh - 1)
+        bpx[0, y] = (*pal["void"], int(170 * t * t))
+    ov.paste(b_grad.resize((W, bh)), (0, H - bh))
+    d = ImageDraw.Draw(ov)
+    d.line([(rx0 + skew, 0), (rx0, H)], fill=(*pal["cyan"], 185), width=4)
+    d.rectangle([0, 0, W, 5], fill=(*pal["violet"], 255))
+
+    out = Image.alpha_composite(canvas, ov).convert("RGB")
+    return out.resize(size, Image.Resampling.LANCZOS)
+
+
+def build_moddb_logo(
+    sec_im: Image.Image,
+    fonts: FontBank,
+    pal: dict[str, tuple[int, int, int]],
+    size: tuple[int, int] = (1440, 1080),
+) -> Image.Image:
+    """4:3 listing image for ModDB's Logo slot (1024x768 or larger).
+
+    Shown as a thumbnail when browsing mods, so the type is large and the
+    image carries no version number that would go stale.
+    """
+    W, H = size
+    s = H / 1080.0
+    clean_sec = crop_scene_without_hud(sec_im, 0.80)
+    canvas = fit_cover(clean_sec, W, H, anchor_x=0.62, anchor_y=0.50).convert("RGBA")
+
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    # Left-to-right shade so the title sits on a calm field.
+    lw = int(W * 0.80)
+    l_grad = Image.new("RGBA", (lw, 1))
+    lpx = l_grad.load()
+    for x in range(lw):
+        t = 1.0 - x / max(1, lw - 1)
+        lpx[x, 0] = (*pal["void"], int(190 * (t * t * (3.0 - 2.0 * t))))
+    ov.paste(l_grad.resize((lw, H)), (0, 0))
+    # Bottom shade under the strapline.
+    bh = int(H * 0.50)
+    b_grad = Image.new("RGBA", (1, bh))
+    bpx = b_grad.load()
+    for y in range(bh):
+        t = y / max(1, bh - 1)
+        bpx[0, y] = (*pal["void"], int(200 * t * t))
+    canvas = Image.alpha_composite(canvas, ov)
+
+    ov2 = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    ov2.paste(b_grad.resize((W, bh)), (0, H - bh))
+    d = ImageDraw.Draw(ov2)
+    d.rectangle([0, 0, W, max(6, round(10 * s))], fill=(*pal["violet"], 255))
+    d.rectangle([0, 0, int(18 * s), H], fill=(*pal["blue"], 255))
+    d.rectangle([0, int(620 * s), int(18 * s), int(720 * s)], fill=(*pal["orange"], 255))
+
+    lx = int(84 * s)
+    f_id = fonts.get("menu", round(132 * s))
+    id_y = int(612 * s)
+    d.text((lx, id_y + 5), "Q2PSX-PC", font=f_id, fill=(*pal["void"], 230))
+    d.text((lx, id_y), "Q2PSX-PC", font=f_id, fill=(*pal["white"], 255))
+
+    f_strap = fonts.get("advert", round(44 * s))
+    d.text((lx + 3, int(790 * s)), "QUAKE II FOR THE PLAYSTATION", font=f_strap, fill=(*pal["cyan"], 255))
+    d.text((lx + 3, int(852 * s)), "NATIVE ON MODERN PC", font=f_strap, fill=(*pal["orange"], 255))
+
+    rule_y = int(940 * s)
+    d.rectangle([lx, rule_y, lx + int(720 * s), rule_y + max(3, round(4 * s))], fill=(*pal["blue"], 225))
+    d.rectangle([lx, rule_y, lx + int(140 * s), rule_y + max(3, round(4 * s))], fill=(*pal["orange"], 255))
+
+    return Image.alpha_composite(canvas, ov2).convert("RGB")
+
+
 def build_moddb_boxart(
     sec_im: Image.Image,
     fonts: FontBank,
@@ -1296,6 +1412,11 @@ def main(argv: list[str] | None = None) -> int:
     save("moddb/q2psx_moddb_header_940x370.png", moddb_hdr_2x.resize((940, 370), Image.Resampling.LANCZOS), "ModDB profile header (exact 940x370)")
     save("moddb/q2psx_moddb_boxart_600x800.png", build_moddb_boxart(sec_wide, fonts, pal, version), "ModDB profile boxart / portrait cover")
     save("moddb/q2psx_moddb_news_thumb_1200x630.png", social_card, "ModDB news article thumbnail")
+    # The slots ModDB's Add Mod form actually asks for: Logo (4:3, 1024x768 or
+    # larger), Header (950x150, text-free) and Icon (square, 1 MB max).
+    save("moddb/q2psx_moddb_logo_1440x1080.png", build_moddb_logo(sec_wide, fonts, pal), "ModDB Logo slot (4:3 listing image)")
+    save("moddb/q2psx_moddb_profile_header_950x150.png", build_moddb_profile_header(sec_wide, boss1_rail, pal), "ModDB Header slot (950x150, text-free)")
+    save("moddb/q2psx_moddb_icon_256.png", build_square_avatar(sec_wide, fonts, pal).resize((256, 256), Image.Resampling.LANCZOS), "ModDB Icon slot (256x256)")
 
     # 3. OpenQ4-style instrument-plate framed screenshots (transparent RGBA)
     framed_sec = frame_instrument_plate(sec_wide, pal)

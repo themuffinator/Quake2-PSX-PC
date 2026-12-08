@@ -38,9 +38,12 @@ Review every generated file at a glance in `.branding/promo/q2psx_promo_contact_
 | `brand/q2psx_avatar_square.png` | `1080×1080` | ModDB profile avatar/icon, Discord webhook avatar, social profile picture. |
 | `brand/q2psx_hero_1920x1080.png` | `1920×1080` | Full-HD hero key art, press/video cover, high-res banner fallback. |
 | `brand/q2psx_social_card_1200x630.png` | `1200×630` | OpenGraph / link preview card, Discord embed image, ModDB news thumbnail. |
-| `moddb/q2psx_moddb_header_940x370.png` | `940×370` | ModDB profile header (exact native aspect & size). |
-| `moddb/q2psx_moddb_header_1920x756.png` | `1920×756` | ModDB profile header (2× HiDPI master). |
-| `moddb/q2psx_moddb_boxart_600x800.png` | `600×800` | ModDB portrait cover / boxart slot. |
+| `moddb/q2psx_moddb_logo_1440x1080.png` | `1440×1080` | ModDB **Logo** slot (4:3 listing image, no version number). |
+| `moddb/q2psx_moddb_icon_256.png` | `256×256` | ModDB **Icon** slot. |
+| `moddb/q2psx_moddb_profile_header_950x150.png` | `950×150` | ModDB **Header** slot (text-free; ModDB overlays the title). |
+| `moddb/q2psx_moddb_header_940x370.png` | `940×370` | Wide feature banner for the ModDB gallery or description top. |
+| `moddb/q2psx_moddb_header_1920x756.png` | `1920×756` | Wide feature banner (2× HiDPI master). |
+| `moddb/q2psx_moddb_boxart_600x800.png` | `600×800` | Portrait cover for the ModDB gallery. |
 | `moddb/q2psx_moddb_news_thumb_1200x630.png` | `1200×630` | ModDB launch news article preview image. |
 | `reddit/01_q2psx_hero_launch.png` .. `06_q2psx_launcher_and_title.png` | `1600×900` (all 6) | Uniform 16:9 Reddit gallery deck (zero aspect jumps or letterboxing between slides). |
 | `discord/q2psx_discord_embed_card.png` | `1200×630` | Discord release announcement embed card. |
@@ -63,7 +66,7 @@ Review every generated file at a glance in `.branding/promo/q2psx_promo_contact_
 - **v0.5.0 Release Notes:** `https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.5.0`
 - **Issue Tracker:** `https://github.com/themuffinator/Quake2-PSX-PC/issues`
 - **DarkMatter Discord:** `https://discord.gg/T32mFejwR4`
-- **ModDB Page:** *(add your ModDB URL once approved and published, then replace `[MODDB_URL]` in the Reddit/Discord posts if desired)*
+- **ModDB Page:** `https://www.moddb.com/mods/q2psx-pc` *(created 8 Dec 2026, still in setup: it needs five gallery images before **Go Live**, then ModDB moderation. Add the link to the Reddit and Discord posts once it is approved.)*
 
 ## Recommended rollout order
 
