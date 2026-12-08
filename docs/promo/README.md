@@ -9,7 +9,8 @@ Curated launch and `v0.5.0` promotional package for **Reddit**, **Discord**, and
 | [`reddit.md`](reddit.md) | Ready-to-post submissions for `r/quake`, `r/boomershooters`, `r/psx`, and `r/pcgaming` / `r/retrogaming`, plus the 6-slide gallery order and slide captions. |
 | [`discord.md`](discord.md) | DarkMatter Discord launch announcement, external retro/Quake server showcase snippets, and attachment recommendations. |
 | [`discord-release-embed.json`](discord-release-embed.json) | Ready-to-send Discord webhook embed payload modeled on openQ4's automated release announcements. |
-| [`moddb.md`](moddb.md) | Full ModDB profile metadata, page description, launch news article for `v0.5.0`, and media upload mapping. |
+| [`moddb.md`](moddb.md) | Full ModDB profile metadata, page description, launch news article for `v0.5.0`, media upload mapping, and the profile theme. |
+| [`moddb-theme.css`](moddb-theme.css) | Source of the full-width ModDB profile theme with the hero landing. Build the paste-ready copy with [`../../scripts/build_moddb_theme.py`](../../scripts/build_moddb_theme.py). |
 | [`../../scripts/build_promo_kit.py`](../../scripts/build_promo_kit.py) | Reproducible capture + composition script that builds all local visual assets into `.branding/promo/`. |
 
 ## Visual assets (local, gitignored)

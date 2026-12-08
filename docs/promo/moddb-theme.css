@@ -1,0 +1,1742 @@
+/* Q2PSX-PC ModDB profile theme.
+
+   Build it, then paste the output, never this source:
+     python scripts/build_moddb_theme.py
+     -> .branding/promo/moddb/q2psx-moddb-theme.css
+   into https://www.moddb.com/mods/q2psx-pc/customize ("Custom CSS").
+
+   ModDB's validator rejects the whole field for any less-than or
+   greater-than character (even in a comment), any non-ASCII character, any
+   backslash (so no CSS escapes, and no line breaks inside content strings)
+   and @import. It silently drops a save whose CSS names one of its
+   advertising classes, even in a comment; the build refuses all of these.
+   No custom properties and no child combinators, as on the sibling
+   DarkMatter pages (openQ4, FnQL). ModDB's advertising boxes are left
+   exactly as ModDB draws them.
+
+   Look (docs/DESIGN.md):
+   - Tokens from section 06: void #080B18, navy #101932, panel #1B284A,
+     violet #3E315E, blue #4363C7, cyan #8BD6F2, steel #A7B9D7,
+     orange #EF8A3B, ink #141B2E, white #F4F6FF. Blue structures, orange
+     only marks: the badge, the active tab, a box title's lead, the quote
+     rule, the download button.
+   - Type from section 08: Arial Narrow Bold for labels and headings
+     (Barlow Semi Condensed is the web stand-in where it is missing), Arial
+     for reading, Consolas for code and technical lines. The reconstructed
+     Q2PSX Menu and Advert faces appear only as outlined SVG artwork
+     (hero-wordmark.svg, hero-strap.svg); the fonts are never served.
+   - Section 09: square corners with an occasional clipped corner, a
+     spacing ladder of 4-64 px, 64 px outer margins on a 1920 master.
+
+   Layout:
+   - Full width. The page fills the window (ModDB's own minimum stays at
+     980 px); content sits inside a fluid gutter, clamp(16px, 3.333vw, 64px),
+     which is 64 px at 1920 like the hero master.
+   - The profile header becomes a landing hero after the kit's 16:9 cover
+     (build_promo_kit.build_hero_16x9): a navy title field with the orange
+     release badge, the wordmark, the two straplines and rule, a lead line
+     and three numbered points, with SECURITY feathered in from the right
+     and the profile tabs as the hero's bottom bar. It bleeds to both window
+     edges and scales with the window between 980 and 1920 px.
+   - Narrower windows: the site menu tightens at 1439 px, drops RTX Remix
+     and Jobs at 1229 px and Groups at 1049 px, so it never meets a
+     signed-in member's links. The hero's platform line leaves the tab bar
+     at 1499 px, and below 1600 px a navy scrim joins the title field where
+     the scene reaches under the text.
+   - Phones: ModDB sends them this same desktop page with no viewport tag,
+     so they lay it out 980 px wide and shrink it, and width queries never
+     fire. A coarse pointer on a device no wider than 480 px gets a 392 px
+     single column zoomed 2.5x instead (openQ4's proven approach), with the
+     hero stacked: scene on top, title field below. */
+
+/* ================= web fonts ================= */
+/* Barlow Semi Condensed stands in for Arial Narrow Bold where Arial Narrow
+   is not installed. Declared directly: @import is refused. */
+@font-face {
+	font-display: swap;
+	font-family: "Barlow Semi Condensed";
+	font-style: normal;
+	font-weight: 600;
+	src: url(https://fonts.gstatic.com/s/barlowsemicondensed/v16/wlpigxjLBV1hqnzfr-F8sEYMB0Yybp0mudRfp66_B2sl.woff2) format("woff2");
+}
+
+@font-face {
+	font-display: swap;
+	font-family: "Barlow Semi Condensed";
+	font-style: normal;
+	font-weight: 700;
+	src: url(https://fonts.gstatic.com/s/barlowsemicondensed/v16/wlpigxjLBV1hqnzfr-F8sEYMB0Yybp0mudRfw6-_B2sl.woff2) format("woff2");
+}
+
+/* ================= backdrop ================= */
+/* A deep blue-black field with a cobalt glow at the top, as on the covers. */
+html {
+	background-color: #080b18;
+	background-image:
+		radial-gradient(ellipse 70% 42% at 50% 0, rgba(67, 99, 199, 0.16), rgba(67, 99, 199, 0) 70%),
+		linear-gradient(to bottom, #0c1328 0, #080b18 900px);
+	background-attachment: fixed, fixed;
+	scrollbar-color: #4363c7 #080b18;
+}
+
+body {
+	background: none;
+	color: rgba(244, 246, 255, 0.88);
+}
+
+#body {
+	background: none;
+	border: 0;
+	box-shadow: none;
+}
+
+.container {
+	background: none;
+}
+
+::selection {
+	background: #4363c7;
+	color: #f4f6ff;
+}
+
+a {
+	color: #8bd6f2;
+	transition: color 0.15s;
+}
+
+a:hover {
+	color: #f4f6ff;
+}
+
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+button:focus-visible {
+	outline: 2px solid #8bd6f2;
+	outline-offset: 2px;
+}
+
+/* ================= layout: full width ================= */
+#body {
+	margin: 0;
+	max-width: none;
+	min-width: 980px;
+	padding-top: 0;
+	width: auto;
+}
+
+.container {
+	box-sizing: border-box;
+	padding: 0 clamp(16px, 3.333vw, 64px);
+	width: auto;
+}
+
+#header,
+#subheader,
+#subheader nav,
+#subheader ul.tabs,
+.container header + div,
+footer,
+#footer {
+	width: auto;
+}
+
+#footer div.content {
+	margin: 0 clamp(16px, 3.333vw, 64px);
+	width: auto;
+}
+
+div.column.span-all {
+	width: 100%;
+}
+
+/* ModDB's 5 px right margin on the main column would push the side column
+   onto its own row */
+div.column.span-300-alt {
+	margin-right: 0;
+	width: calc(100% - 380px);
+}
+
+div.column.span-300 {
+	margin-left: 20px;
+	width: 360px;
+}
+
+div.normalbox,
+div.normalcorner,
+div.normalbox div.inner,
+div.normalbox div.body,
+div.headerbox,
+div.headercorner,
+div.normalbox div.table div.row {
+	width: auto;
+}
+
+div.normalbox {
+	margin-bottom: 20px;
+}
+
+/* list rows and comments in the main column fill the space beside the thumbnail */
+div.span-300-alt div.table div.row div.content,
+div.span-all div.table div.row div.content {
+	display: flow-root;
+	float: none;
+	margin-left: 0;
+	padding-left: 14px;
+	width: auto;
+}
+
+div.span-300-alt div.tablemenu div.row span.summary {
+	width: calc(100% - 130px);
+}
+
+div.span-300-alt #commentform textarea {
+	box-sizing: border-box;
+	width: 100%;
+}
+
+div.span-300-alt div.table div.row div.content h4,
+div.span-300-alt div.table div.row div.content p,
+div.span-300-alt div.table div.row div.comment,
+div.span-all div.table div.row div.content h4,
+div.span-all div.table div.row div.content p {
+	width: auto;
+}
+
+/* the description keeps a reading measure on wide windows */
+#profiledescription p,
+#profiledescription ul,
+#profiledescription ol,
+#profiledescription blockquote {
+	max-width: 80ch;
+}
+
+#profiledescription iframe {
+	aspect-ratio: 16 / 9;
+	height: auto;
+	max-width: 1280px;
+	width: 100%;
+}
+
+/* ================= ModDB's chrome: one 40 px strip ================= */
+#body header {
+	background:
+		linear-gradient(to right, #4363c7 0, rgba(67, 99, 199, 0.5) 40%, rgba(67, 99, 199, 0) 85%) left bottom / 100% 1px no-repeat,
+		linear-gradient(to right, rgba(8, 11, 24, 0.98), rgba(16, 25, 50, 0.94));
+	height: 40px;
+	margin: 0 calc(-1 * clamp(16px, 3.333vw, 64px));
+	position: relative;
+	z-index: 50;
+}
+
+#body #header {
+	height: 40px;
+	position: static;
+}
+
+#body #header a.logo {
+	background-position: left center;
+	background-size: contain;
+	float: none;
+	height: 40px;
+	left: clamp(12px, 3.333vw, 64px);
+	position: absolute;
+	top: 0;
+	width: 104px;
+}
+
+/* HOME / Today / Week / Month / Year stay on ModDB's home page */
+#body #header ul.tabs {
+	display: none;
+}
+
+#body #subheader {
+	background: none;
+	border: 0;
+	clear: both;
+	height: 40px;
+	left: calc(clamp(12px, 3.333vw, 64px) + 120px);
+	position: absolute;
+	top: 0;
+}
+
+#body #subheader nav,
+#body #subheader ul.tabs {
+	height: 40px;
+}
+
+#subheader ul.tabs {
+	display: flex;
+	padding-left: 0;
+}
+
+#subheader ul.tabs li {
+	width: auto;
+}
+
+/* the section tabs only; the drop-down entries keep their own rows below */
+#body #subheader ul.tabs li a:not(li li a) {
+	background: none;
+	color: #a7b9d7;
+	font-family: "Arial Narrow", "Barlow Semi Condensed", Arial, sans-serif;
+	font-size: 14px;
+	font-weight: 700;
+	height: 40px;
+	letter-spacing: 0.08em;
+	line-height: 40px;
+	padding: 0 9px;
+	text-transform: uppercase;
+	white-space: nowrap;
+	width: auto;
+}
+
+#body #subheader ul.tabs li.on a:not(li li a) {
+	background: linear-gradient(to bottom, rgba(239, 138, 59, 0) 0, rgba(239, 138, 59, 0) 37px, #ef8a3b 37px);
+	color: #f4f6ff;
+}
+
+#body #subheader ul.tabs li:hover a:not(li li a),
+#body #subheader ul.tabs li:focus-within a:not(li li a) {
+	background: rgba(67, 99, 199, 0.22);
+	color: #f4f6ff;
+}
+
+#body #subheader ul.tabs li ul {
+	top: 40px;
+}
+
+/* account links and search on the right of the strip */
+#body #searchbox {
+	align-items: center;
+	background: none;
+	border: 0;
+	display: flex;
+	gap: 10px;
+	height: 40px;
+	position: absolute;
+	right: clamp(12px, 3.333vw, 64px);
+	top: 0;
+	width: auto;
+}
+
+#body #searchbox span.guest,
+#body #searchbox span.member {
+	color: #a7b9d7;
+	float: none;
+	font-family: "Arial Narrow", "Barlow Semi Condensed", Arial, sans-serif;
+	font-size: 14px;
+	font-weight: 600;
+	line-height: 40px;
+	padding: 0;
+	white-space: nowrap;
+	width: auto;
+}
+
+#body #searchbox span.guest a,
+#body #searchbox span.member a {
+	color: #a7b9d7;
+}
+
+#body #searchbox span.guest a:hover,
+#body #searchbox span.member a:hover {
+	color: #f4f6ff;
+}
+
+#body #searchbox span.arrow {
+	display: none;
+}
+
+/* a member's links drop the pipes between them and are spaced instead */
+#body #searchbox span.member {
+	font-size: 0;
+}
+
+#body #searchbox span.member a {
+	font-size: 14px;
+	margin-left: 10px;
+}
+
+#body #searchbox span.member a:first-child {
+	margin-left: 0;
+}
+
+/* updates and the thread watch stay in the member's control panel */
+#body #searchbox span.member a[href*="/messages/updates"],
+#body #searchbox span.member a[href*="thread-watch"] {
+	display: none;
+}
+
+/* the search rests as its lens and opens leftward while it has focus */
+#body #searchbox form.search {
+	background: none;
+	flex: none;
+	float: none;
+	height: 24px;
+	margin: 0;
+	position: relative;
+	width: 28px;
+}
+
+#body #searchbox input.text {
+	background: #080b18;
+	border: 1px solid #1b284a;
+	box-sizing: border-box;
+	color: #f4f6ff;
+	height: 24px;
+	padding: 0 26px 0 6px;
+	position: absolute;
+	right: 0;
+	top: 0;
+	transition: width 0.12s ease-out, border-color 0.3s;
+	width: 28px;
+	z-index: 2;
+}
+
+#body #searchbox form.search:focus-within input.text {
+	border-color: #4363c7;
+	outline: none;
+	width: 220px;
+}
+
+#body #searchbox form.search:not(:focus-within) input.text::placeholder {
+	color: transparent;
+}
+
+#body #searchbox form.search input.button {
+	filter: invert(1) brightness(0.8);
+	position: absolute;
+	right: 3px;
+	top: 3px;
+	transition: filter 0.3s;
+	z-index: 3;
+}
+
+#body #searchbox form.search input.button:hover {
+	filter: invert(1);
+}
+
+#body #searchbox form.search:not(:focus-within) input.button {
+	pointer-events: none;
+}
+
+/* the sign-in form drops below the strip */
+#body #searchbox form.login {
+	background: rgba(8, 11, 24, 0.98);
+	border-bottom: 1px solid #1b284a;
+	border-left: 2px solid #4363c7;
+	padding: 8px 10px;
+	position: absolute;
+	right: 0;
+	top: 40px;
+}
+
+/* the strip tightens on narrower windows so the tabs and the account links
+   never meet, down to ModDB's 980 px minimum (measured with a signed-in
+   member's links, which are wider than a guest's) */
+@media (max-width: 1439px) {
+	#body #header a.logo {
+		width: 88px;
+	}
+
+	#body #subheader {
+		left: calc(clamp(12px, 3.333vw, 64px) + 96px);
+	}
+
+	#body #subheader ul.tabs li a:not(li li a) {
+		letter-spacing: 0.05em;
+		padding: 0 6px;
+	}
+
+	#body #searchbox span.member a {
+		margin-left: 8px;
+	}
+
+	#body #searchbox span.member a:first-child {
+		margin-left: 0;
+	}
+}
+
+@media (max-width: 1229px) {
+	#body #subheader ul.tabs li a:not(li li a) {
+		letter-spacing: 0.03em;
+		padding: 0 5px;
+	}
+
+	#body #subheader ul.tabs li a[href="/rtx"],
+	#body #subheader ul.tabs li a[href="/jobs"] {
+		display: none;
+	}
+}
+
+@media (max-width: 1049px) {
+	#body #subheader ul.tabs li a[href="/groups"] {
+		display: none;
+	}
+}
+
+/* ---- site menus (games, mods, addons...) ---- */
+/* ModDB centres a fixed column of floated tiles under each tab, which the
+   fluid tab row breaks; these menus lead from the tab's edge instead. */
+#subheader ul.tabs li ul {
+	background:
+		linear-gradient(to right, #4363c7 0, rgba(67, 99, 199, 0) 70%) left top / 100% 2px no-repeat,
+		rgba(8, 11, 24, 0.98);
+	border: 0;
+	border-left: 1px solid #1b284a;
+	box-shadow: 0 8px 18px rgba(0, 0, 0, 0.8);
+	height: auto;
+	left: 0;
+	min-width: 190px;
+	opacity: 0;
+	padding: 6px 0 8px;
+	transform: translateY(-4px);
+	transition: opacity 0.12s ease-out, transform 0.12s ease-out, visibility 0s linear 0.12s;
+	visibility: hidden;
+	width: max-content;
+	z-index: 200;
+}
+
+#subheader ul.tabs li:hover ul,
+#subheader ul.tabs li:focus-within ul {
+	opacity: 1;
+	transform: none;
+	transition-delay: 0s;
+	visibility: visible;
+}
+
+#subheader ul.tabs li ul li {
+	background: none;
+	display: block;
+	float: none;
+	height: auto;
+	width: auto;
+}
+
+#subheader ul.tabs li ul li a,
+#subheader ul.tabs li:hover li a,
+#subheader ul.tabs li:focus-within li a,
+#subheader ul.tabs li.on:hover li a,
+#subheader ul.tabs li.on:focus-within li a {
+	background: none;
+	border: 0;
+	border-bottom: 1px solid rgba(167, 185, 215, 0.08);
+	box-shadow: none;
+	color: rgba(244, 246, 255, 0.88);
+	font-family: "Arial Narrow", "Barlow Semi Condensed", Arial, sans-serif;
+	font-size: 14px;
+	font-weight: 600;
+	height: auto;
+	letter-spacing: 0.08em;
+	line-height: 30px;
+	padding: 0 22px 0 18px;
+	text-align: left;
+	text-transform: uppercase;
+	transition: background-color 0.3s, color 0.3s;
+	white-space: nowrap;
+	width: auto;
+}
+
+#subheader ul.tabs li ul li:last-child a {
+	border-bottom: 0;
+}
+
+#subheader ul.tabs li ul li a:hover,
+#subheader ul.tabs li ul li a:focus-visible,
+#subheader ul.tabs li.on ul li a:hover,
+#subheader ul.tabs li.on ul li a:focus-visible {
+	background: rgba(67, 99, 199, 0.22);
+	box-shadow: inset 2px 0 0 #8bd6f2;
+	color: #f4f6ff;
+	outline: none;
+	text-decoration: none;
+	transition-duration: 0s;
+}
+
+/* ================= the hero: the profile header ================= */
+/* Sizes follow the 1920 x 1080 hero master and scale with the window:
+   hero height clamp(520px, 44vw, 820px); the scene layer is that height
+   times the scene's display aspect wide, right-aligned, so its pixels are
+   never stretched. Every vw figure below is the master's px / 19.2. */
+#body div.headerbox {
+	background: linear-gradient(to bottom, #080b18 0, #101932 100%) !important;
+	border: 0;
+	border-top: 8px solid #3e315e;
+	box-shadow: none;
+	box-sizing: border-box;
+	height: clamp(520px, 44vw, 820px);
+	margin: 0 calc(-1 * clamp(16px, 3.333vw, 64px)) 20px;
+	overflow: hidden;
+	position: relative;
+}
+
+/* the cobalt edge strip with its orange segment */
+#body div.headerbox::before {
+	background: linear-gradient(to bottom, #4363c7 0, #4363c7 14.4%, #ef8a3b 14.4%, #ef8a3b 23.5%, #4363c7 23.5%);
+	bottom: 0;
+	content: "";
+	left: 0;
+	position: absolute;
+	top: 0;
+	width: 12px;
+	z-index: 3;
+}
+
+/* SECURITY at the renderer's native resolution, scaled up pixelated and
+   feathered into the title field over its left 42% (smoothstep stops) */
+#body div.headerbox::after {
+	background: url(inline:hero-scene.webp) 0 0 / 100% 100% no-repeat;
+	content: "";
+	height: 100%;
+	image-rendering: pixelated;
+	-webkit-mask-image: linear-gradient(to right, rgba(0, 0, 0, 0) 0, rgba(0, 0, 0, 0.16) 10%, rgba(0, 0, 0, 0.5) 21%, rgba(0, 0, 0, 0.84) 32%, #000 42%);
+	mask-image: linear-gradient(to right, rgba(0, 0, 0, 0) 0, rgba(0, 0, 0, 0.16) 10%, rgba(0, 0, 0, 0.5) 21%, rgba(0, 0, 0, 0.84) 32%, #000 42%);
+	pointer-events: none;
+	position: absolute;
+	right: 0;
+	top: 0;
+	width: calc(clamp(520px, 44vw, 820px) * __SCENE_ASPECT__);
+	z-index: 0;
+}
+
+#body div.headerbox div.headercorner {
+	background: none;
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	padding: 0;
+	position: relative;
+	z-index: 2;
+}
+
+#body div.headerbox div.title {
+	align-items: flex-start;
+	background: none;
+	bottom: auto;
+	box-sizing: border-box;
+	display: flex;
+	flex: 1 1 auto;
+	flex-direction: column;
+	gap: clamp(12px, 1.6vw, 30px);
+	height: auto;
+	justify-content: center;
+	left: auto;
+	margin: 0;
+	min-height: 0;
+	padding: 0 24px 0 clamp(36px, 5vw, 96px);
+	position: relative;
+	top: auto;
+	width: auto;
+}
+
+#body div.headerbox div.title span.bg {
+	display: none;
+}
+
+/* the release badge: a parallelogram plate of ink on orange */
+#body div.headerbox div.title::before {
+	background: #ef8a3b;
+	clip-path: polygon(0.6em 0, 100% 0, calc(100% - 0.6em) 100%, 0 100%);
+	color: #141b2e;
+	content: "NATIVE PC RECREATION  /  OPEN SOURCE (GPLv2)";
+	display: block;
+	font-family: Consolas, "Cascadia Mono", Menlo, "DejaVu Sans Mono", monospace;
+	font-size: clamp(12px, 1.146vw, 22px);
+	font-weight: 700;
+	letter-spacing: 0.02em;
+	line-height: 1;
+	padding: 0.55em 1.1em;
+	white-space: pre;
+}
+
+/* the wordmark replaces the title text, which stays for screen readers */
+#body div.headerbox h2 {
+	line-height: 0;
+	margin: 0;
+	padding: 0;
+}
+
+#body div.headerbox h2 a {
+	aspect-ratio: __WORDMARK_ASPECT__;
+	background: url(inline:hero-wordmark.svg) 0 0 / 100% 100% no-repeat;
+	color: transparent;
+	display: block;
+	font-size: 0;
+	overflow: hidden;
+	padding: 0;
+	text-indent: 100%;
+	text-shadow: none;
+	white-space: nowrap;
+	width: clamp(360px, 40vw, 768px);
+}
+
+/* the two straplines and the rule under them */
+#body div.headerbox h2::after {
+	aspect-ratio: __STRAP_ASPECT__;
+	background: url(inline:hero-strap.svg) 0 0 / 100% 100% no-repeat;
+	content: "";
+	display: block;
+	margin-top: clamp(14px, 1.875vw, 36px);
+	width: clamp(380px, 44.8vw, 860px);
+}
+
+/* ModDB's line (game and release date) as a technical label */
+#body div.headerbox h3 {
+	color: #a7b9d7;
+	font-family: Consolas, "Cascadia Mono", Menlo, "DejaVu Sans Mono", monospace;
+	font-size: clamp(11px, 0.938vw, 18px);
+	font-weight: 700;
+	letter-spacing: 0.1em;
+	line-height: 1.4;
+	margin: 0;
+	padding: 0;
+	text-shadow: none;
+	text-transform: uppercase;
+}
+
+#body div.headerbox h3 a,
+#body div.headerbox h3 time {
+	color: #8bd6f2;
+	font: inherit;
+	letter-spacing: inherit;
+	text-transform: inherit;
+}
+
+#body div.headerbox h3 time {
+	color: #a7b9d7;
+}
+
+#body div.headerbox h3 a:hover {
+	color: #f4f6ff;
+}
+
+/* the lead line */
+#body div.headerbox h3::after {
+	color: #f4f6ff;
+	content: "Hammerhead's 1999 PS1 edition, recreated natively in C11 + SDL3. Reads your own PAL or US disc.";
+	display: block;
+	font-family: Arial, "Liberation Sans", Helvetica, sans-serif;
+	font-size: clamp(15px, 1.51vw, 29px);
+	font-weight: 400;
+	letter-spacing: 0;
+	line-height: 1.45;
+	margin-top: clamp(12px, 1.6vw, 30px);
+	max-width: 24em;
+	text-transform: none;
+	text-wrap: balance;
+}
+
+/* the three numbered points */
+#body div.headerbox div.title::after {
+	aspect-ratio: __POINTS_ASPECT__;
+	background: url(inline:hero-points.svg) 0 0 / 100% 100% no-repeat;
+	content: "";
+	display: block;
+	width: clamp(360px, 37vw, 710px);
+}
+
+/* the profile tabs as the hero's bottom bar */
+#body div.headerbox nav {
+	align-items: stretch;
+	background: rgba(8, 11, 24, 0.95);
+	border-top: 2px solid #4363c7;
+	box-sizing: border-box;
+	display: flex;
+	flex: none;
+	height: 56px;
+	padding: 0 0 0 clamp(28px, 5vw, 96px);
+	position: relative;
+	width: auto;
+}
+
+/* platforms on the right of the bar, as on the cover's spec footer */
+#body div.headerbox nav::after {
+	align-self: center;
+	color: #8bd6f2;
+	content: "WINDOWS x64  /  LINUX x64  /  MACOS APPLE SILICON";
+	font-family: Consolas, "Cascadia Mono", Menlo, "DejaVu Sans Mono", monospace;
+	font-size: 14px;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	margin-left: auto;
+	padding: 0 clamp(24px, 5vw, 96px) 0 24px;
+	white-space: pre;
+}
+
+#body div.headerbox ul.menu {
+	background: none;
+	border: 0;
+	display: flex;
+	height: 100%;
+	margin: 0 0 0 -16px;
+	padding: 0;
+	width: auto;
+}
+
+#body div.headerbox ul.menu li {
+	align-items: center;
+	background: none;
+	background-image: none;
+	border: 0;
+	display: flex;
+	float: none;
+	height: 100%;
+	margin: 0;
+	padding: 0;
+	transition: background-color 0.15s;
+	width: auto;
+}
+
+#body div.headerbox ul.menu li a {
+	background: none;
+	color: #a7b9d7;
+	display: block;
+	font-family: "Arial Narrow", "Barlow Semi Condensed", Arial, sans-serif;
+	font-size: 15px;
+	font-weight: 700;
+	height: 100%;
+	letter-spacing: 0.1em;
+	line-height: 54px;
+	padding: 0 16px;
+	text-transform: uppercase;
+	width: auto;
+}
+
+#body div.headerbox ul.menu li.off a {
+	color: rgba(167, 185, 215, 0.4);
+}
+
+#body div.headerbox ul.menu li:hover {
+	background-color: rgba(67, 99, 199, 0.22);
+}
+
+#body div.headerbox ul.menu li:hover a {
+	color: #f4f6ff;
+}
+
+/* the current tab carries the short orange marker */
+#body div.headerbox ul.menu li.on {
+	background: linear-gradient(to bottom, rgba(67, 99, 199, 0.18), rgba(67, 99, 199, 0.32));
+	box-shadow: inset 0 -4px 0 #ef8a3b;
+}
+
+#body div.headerbox ul.menu li.on a {
+	color: #f4f6ff;
+}
+
+/* narrower windows: the platform line leaves the bar first, then the
+   points and the badge tighten with everything else */
+@media (max-width: 1499px) {
+	#body div.headerbox nav::after {
+		display: none;
+	}
+}
+
+/* below 1600 px the scene reaches under the text column, so the title
+   field gains a navy scrim that keeps the points legible over the stairs */
+@media (max-width: 1599px) {
+	#body div.headerbox div.headercorner {
+		background: linear-gradient(to right, rgba(16, 25, 50, 0.78) 0, rgba(16, 25, 50, 0.6) 30%, rgba(16, 25, 50, 0) 58%);
+	}
+}
+
+@media (max-width: 1099px) {
+	#body div.headerbox ul.menu li a {
+		font-size: 14px;
+		letter-spacing: 0.07em;
+		padding: 0 12px;
+	}
+}
+
+/* ================= boxes ================= */
+div.normalbox {
+	box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+/* the title band: a raised panel over a blue rule with an orange lead */
+div.normalcorner {
+	background: linear-gradient(to right, #1b284a, #101932 70%);
+	border: 0;
+	border-bottom: 2px solid #4363c7;
+	position: relative;
+}
+
+div.normalcorner::before {
+	background: #ef8a3b;
+	bottom: -2px;
+	content: "";
+	height: 2px;
+	left: 0;
+	position: absolute;
+	width: 56px;
+}
+
+div.normalbox div.title span.heading {
+	color: #f4f6ff;
+	font-family: "Arial Narrow", "Barlow Semi Condensed", Arial, sans-serif;
+	font-size: 16px;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-shadow: none;
+	text-transform: uppercase;
+}
+
+div.normalbox div.title a.related {
+	color: #a7b9d7;
+	font-family: "Arial Narrow", "Barlow Semi Condensed", Arial, sans-serif;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+}
+
+div.normalbox div.title a.related:hover {
+	color: #f4f6ff;
+}
+
+div.normalbox div.inner {
+	background: #101932;
+	border-left: 1px solid rgba(67, 99, 199, 0.22);
+	border-right: 1px solid rgba(67, 99, 199, 0.22);
+}
+
+div.normalbox div.body {
+	background: linear-gradient(to bottom, rgba(27, 40, 74, 0.45) 0, rgba(16, 25, 50, 0) 360px), #101932;
+	color: rgba(244, 246, 255, 0.88);
+	font-family: Arial, "Liberation Sans", Helvetica, sans-serif;
+	font-size: 14px;
+	line-height: 1.6;
+}
+
+div.normalbox div.body h1,
+div.normalbox div.body h2,
+div.normalbox div.body h3,
+div.normalbox div.body h4,
+div.normalbox div.body h5,
+div.normalbox div.body h6 {
+	color: #f4f6ff;
+	letter-spacing: 0.02em;
+}
+
+/* description and article headings: Arial Narrow Bold over a blue rule,
+   led by a short orange marker */
+div.normalbox div.body h2,
+div.normalbox div.body h3 {
+	border-bottom: 1px solid rgba(67, 99, 199, 0.45);
+	font-family: "Arial Narrow", "Barlow Semi Condensed", Arial, sans-serif;
+	font-weight: 700;
+	letter-spacing: 0.05em;
+	padding-bottom: 6px;
+	text-transform: uppercase;
+}
+
+div.normalbox div.body h2 {
+	font-size: 24px;
+}
+
+div.normalbox div.body h3 {
+	font-size: 20px;
+}
+
+div.normalbox div.body h2::before,
+div.normalbox div.body h3::before {
+	background: #ef8a3b;
+	content: "";
+	display: inline-block;
+	height: 3px;
+	margin-right: 10px;
+	vertical-align: middle;
+	width: 18px;
+}
+
+div.normalbox div.body strong {
+	color: #f4f6ff;
+}
+
+div.normalbox div.body hr {
+	background: none;
+	border: 0;
+	border-top: 1px solid rgba(67, 99, 199, 0.3);
+	height: 0;
+	margin: 22px 0;
+}
+
+div.normalbox div.body code,
+div.normalbox div.body pre {
+	background: #080b18;
+	border: 1px solid #1b284a;
+	color: #f4f6ff;
+	font-family: Consolas, "Cascadia Mono", Menlo, monospace;
+}
+
+/* the important notice: an orange rule on a faint warm field */
+div.normalbox div.body blockquote {
+	background: rgba(239, 138, 59, 0.07);
+	border-left: 3px solid #ef8a3b;
+	color: rgba(244, 246, 255, 0.88);
+	padding: 10px 16px;
+}
+
+div.normalbox div.body p.introduction {
+	border-bottom-color: rgba(67, 99, 199, 0.3);
+	color: #a7b9d7;
+}
+
+#profiledescription ul li::marker,
+div.normalbox div.body ul li::marker {
+	color: #8bd6f2;
+}
+
+#profiledescription ol li::marker,
+div.normalbox div.body ol li::marker {
+	color: #ef8a3b;
+	font-family: Consolas, "Cascadia Mono", Menlo, monospace;
+	font-weight: 700;
+}
+
+div.tooltip {
+	background-color: #1b284a;
+	color: #f4f6ff;
+}
+
+/* ModDB leaves an empty tooltip at the top of every box body, which draws
+   as a bar under the title; it only shows once it holds a message */
+div.tooltip:empty {
+	display: none;
+}
+
+span.developer,
+div.normalbox div.table div.row div.avatarholder span.developer {
+	background-color: #4363c7;
+	color: #f4f6ff;
+	font-family: "Arial Narrow", "Barlow Semi Condensed", Arial, sans-serif;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+}
+
+div.normalboxreadmore .readmore {
+	background: #101932;
+	color: #8bd6f2;
+	font-family: "Arial Narrow", "Barlow Semi Condensed", Arial, sans-serif;
+	font-weight: 700;
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
+	transition: background-color 0.15s, color 0.15s;
+}
+
+div.normalboxreadmore .readmore:hover {
+	background: #4363c7;
+	color: #f4f6ff;
+}
+
+/* ================= list rows ================= */
+div.normalbox div.table div.row {
+	background-color: rgba(0, 0, 0, 0);
+	transition: background-color 0.3s, box-shadow 0.3s;
+}
+
+div.normalbox div.table div.row:nth-of-type(2n-1) {
+	background-color: rgba(167, 185, 215, 0.03);
+}
+
+div.normalbox div.table div.rowsort {
+	border-bottom-color: rgba(67, 99, 199, 0.3);
+}
+
+div.normalbox div.table div.content p,
+div.normalbox div.table div.row:nth-of-type(2n-1) div.content p {
+	border-top-color: rgba(67, 99, 199, 0.25);
+}
+
+/* a list row lights with a cobalt band and a cyan rail, at once */
+div.normalbox div.table div.row:has(div.content):hover {
+	background-color: rgba(67, 99, 199, 0.16);
+	box-shadow: inset 3px 0 0 #8bd6f2;
+	transition-duration: 0s;
+}
+
+div.normalbox div.table h4 a,
+div.normalbox div.table span.heading a,
+div.normalbox div.tablerelated a.heading {
+	color: #f4f6ff;
+	font-weight: 700;
+}
+
+div.normalbox div.table h4 a:hover,
+div.normalbox div.table span.heading a:hover {
+	color: #8bd6f2;
+}
+
+div.normalbox div.table span.subheading,
+div.normalbox div.table span.subheading a,
+div.normalbox div.table span.date,
+div.normalbox div.table span.date a,
+div.normalbox div.table span.summary,
+div.normalbox div.table span.summary a {
+	color: #a7b9d7;
+}
+
+div.normalbox div.tablerelated a.heading {
+	border-bottom-color: rgba(67, 99, 199, 0.3);
+}
+
+div.normalbox div.level span.level {
+	color: #8bd6f2;
+}
+
+/* a comment's actions draw a dark icon sprite that vanishes on dark rows:
+   icon and label go flat steel together, white under the pointer */
+div.normalbox span.actions a {
+	filter: brightness(0) invert(0.75);
+	transition: filter 0.3s;
+}
+
+div.normalbox span.actions a:hover,
+div.normalbox span.actions a:focus-visible {
+	filter: brightness(0) invert(1);
+	transition-duration: 0s;
+}
+
+/* picture frames on thumbnails and avatars */
+div.normalbox a.image,
+div.avatarholder a.avatar img,
+div.imagebox li a img {
+	background: #080b18;
+	outline: 1px solid #1b284a;
+	transition: outline-color 0.15s;
+}
+
+div.normalbox a.image:hover,
+div.avatarholder a.avatar:hover img,
+div.imagebox li a:hover img {
+	outline-color: #8bd6f2;
+}
+
+/* sidebar label and value rows (Profile, Statistics, Details) */
+div.normalbox div.tablemenu div.row h5 {
+	color: #a7b9d7;
+	font-family: Consolas, "Cascadia Mono", Menlo, monospace;
+	font-size: 11px;
+	font-weight: 700;
+	letter-spacing: 0.1em;
+	text-transform: uppercase;
+}
+
+div.normalbox div.tablemenu div.row span.summary,
+div.normalbox div.tablemenu div.row span.summary a {
+	color: #f4f6ff;
+}
+
+div.normalbox div.tablemenu div.row span.summary a:hover {
+	color: #8bd6f2;
+}
+
+div.normalbox div.tablemenu div.rowdivider {
+	background: rgba(67, 99, 199, 0.3);
+}
+
+/* review and poll bars */
+#body div.normalbox div.barouter {
+	background-color: #1b284a;
+}
+
+#body div.normalbox div.barinner,
+div.normalbox div.poll div.barinner {
+	background-color: #4363c7;
+	color: #f4f6ff;
+}
+
+/* ================= buttons: cobalt plates with one clipped corner ================= */
+a.button,
+div.normalbox div.tablerelated a.button,
+div.normalbox div.tablemenu a.button,
+div.normalbox div.tablemenu span.button {
+	background: linear-gradient(to bottom, #4f70d6, #3652a8);
+	border: 0;
+	border-radius: 0;
+	box-shadow: none;
+	clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+	color: #f4f6ff;
+	font-family: "Arial Narrow", "Barlow Semi Condensed", Arial, sans-serif;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-shadow: none;
+	text-transform: uppercase;
+	transition: background 0.3s, color 0.3s;
+}
+
+a.button:hover,
+div.normalbox div.tablerelated a.button:hover,
+div.normalbox div.tablemenu a.button:hover,
+div.normalbox div.tablemenu span.button:hover {
+	background: linear-gradient(to bottom, #6a8af0, #4363c7);
+	color: #f4f6ff;
+	transition-duration: 0s;
+}
+
+/* a clipped plate shows keyboard focus as its lit fill */
+a.button:focus-visible {
+	background: linear-gradient(to bottom, #6a8af0, #4363c7);
+	outline: none;
+}
+
+a.button span.buttoncount {
+	color: rgba(244, 246, 255, 0.8);
+}
+
+div.normalbox div.tablerelated a.buttonon,
+div.normalbox div.tablemenu a.buttonon,
+div.normalbox div.tablemenu span.buttonon {
+	background: #1b284a;
+}
+
+/* the download is the page's one orange job: ink on orange. With several
+   files ModDB shows a toggle that opens the list of them. */
+#modsinfo a.downloadautotoggle,
+#modsinfo div.downloadon a.button {
+	background: #ef8a3b;
+	color: #141b2e;
+}
+
+#modsinfo a.downloadautotoggle:hover,
+#modsinfo div.downloadon a.button:hover {
+	background: #f6a463;
+	color: #141b2e;
+}
+
+#modsinfo a.downloadautotoggle span,
+#modsinfo div.downloadon a.button span,
+#modsinfo div.downloadon a.button span.subheading {
+	color: #141b2e;
+}
+
+/* ================= forms ================= */
+div.normalbox input.text,
+div.normalbox textarea,
+div.normalbox select,
+#body form.filter input[type="search"],
+#body form.filter input.text,
+#body form.filter select {
+	background-color: #080b18;
+	border: 1px solid #1b284a;
+	color: #f4f6ff;
+}
+
+div.normalbox input.text:focus,
+div.normalbox textarea:focus,
+div.normalbox select:focus,
+#body form.filter input[type="search"]:focus {
+	border-color: #8bd6f2;
+	outline: none;
+}
+
+div.normalbox input[type="submit"],
+div.normalbox input[type="button"],
+div.normalbox button,
+#body form.filter div.buttons input,
+#body form.filter div.buttons a.reset {
+	background: linear-gradient(to bottom, #4f70d6, #3652a8);
+	border: 0;
+	color: #f4f6ff;
+	cursor: pointer;
+	font-family: "Arial Narrow", "Barlow Semi Condensed", Arial, sans-serif;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+	transition: background 0.3s;
+}
+
+div.normalbox input[type="submit"]:hover,
+div.normalbox input[type="button"]:hover,
+div.normalbox button:hover,
+#body form.filter div.buttons input:hover,
+#body form.filter div.buttons a.reset:hover {
+	background: linear-gradient(to bottom, #6a8af0, #4363c7);
+	color: #f4f6ff;
+	transition-duration: 0s;
+}
+
+/* the comment field is a transparent textarea over the mentions plugin's
+   white highlighter layer, and its mention list is a white jQuery UI menu */
+div.normalbox div.mentions-input div.highlighter {
+	background: #080b18;
+	border-color: #1b284a;
+}
+
+ul.ui-autocomplete.ui-menu {
+	background: #101932;
+	border: 1px solid #1b284a;
+	color: #f4f6ff;
+}
+
+ul.ui-autocomplete.ui-menu li a {
+	color: #f4f6ff;
+}
+
+ul.ui-autocomplete.ui-menu li a.ui-state-focus,
+ul.ui-autocomplete.ui-menu li a.ui-state-active,
+ul.ui-autocomplete.ui-menu li.ui-state-focus {
+	background: #4363c7;
+	border-color: #4363c7;
+	color: #f4f6ff;
+}
+
+div.normalbox div.tableform .selectholder span {
+	background-color: #080b18;
+	border-color: #1b284a;
+	color: #a7b9d7;
+}
+
+div.normalbox div.tableform .selectholder .selecton,
+div.normalbox div.tableform .selectholder .selecton:hover {
+	background-color: #4363c7;
+	border-color: #4363c7;
+	color: #f4f6ff;
+}
+
+.previewform {
+	background: #080b18;
+}
+
+/* ================= pagination ================= */
+div.pagination a.previous,
+div.pagination a.next {
+	background-color: #4363c7;
+	border-color: #080b18;
+	color: #f4f6ff;
+}
+
+div.pagination a.pageoff,
+div.pagination span.previous,
+div.pagination span.next {
+	background-color: #101932;
+	border-color: #080b18;
+	color: rgba(167, 185, 215, 0.5);
+}
+
+/* ================= the summary column: hero, screenshots, description ================= */
+#body div.column.span-all {
+	display: flex;
+	flex-direction: column;
+}
+
+#body div.column.span-all div.headerbox {
+	order: 0;
+}
+
+#body div.column.span-all div.imagebox {
+	order: 1;
+}
+
+#body div.column.span-all div.headernormalbox {
+	order: 2;
+}
+
+/* ================= the screenshot strip: an even row of tiles ================= */
+#body div.imagebox {
+	background: rgba(16, 25, 50, 0.9);
+	border-bottom: 2px solid #4363c7;
+	box-sizing: border-box;
+	height: auto;
+	margin: 0 0 20px;
+	padding: 12px 14px 14px;
+	width: auto;
+}
+
+#body ul#imagebox {
+	align-items: stretch;
+	display: grid;
+	gap: 10px;
+	grid-auto-flow: column;
+	grid-template-columns: 26px repeat(6, minmax(0, 1fr)) 26px;
+	height: auto;
+	margin: 0;
+	padding: 0;
+	width: auto;
+}
+
+#body ul#imagebox li {
+	background: none;
+	float: none;
+	height: auto;
+	margin: 0;
+	min-width: 0;
+	padding: 0;
+	position: relative;
+	width: auto;
+}
+
+/* ModDB borders a hovered gallery link, which pushes the page down; the
+   frame colour is the hover mark instead */
+#body ul#imagebox li a,
+#body ul#imagebox li a:hover,
+#body ul#imagebox li.on a {
+	background-color: transparent;
+	border: 0;
+	display: block;
+	height: 100%;
+	margin: 0;
+	padding: 0;
+	position: relative;
+	width: auto;
+}
+
+#body div.imagebox li a img {
+	aspect-ratio: 16 / 9;
+	display: block;
+	height: auto;
+	max-height: none;
+	max-width: none;
+	object-fit: cover;
+	width: 100%;
+}
+
+/* the picture on show in the gallery viewer carries the orange frame */
+#body ul#imagebox li.on a img {
+	outline: 2px solid #ef8a3b;
+	outline-offset: -2px;
+}
+
+/* the caption rises from the tile's foot on hover */
+#body ul#imagebox li a[title]::after {
+	background: linear-gradient(to top, rgba(8, 11, 24, 0.95), rgba(8, 11, 24, 0));
+	bottom: 0;
+	box-sizing: border-box;
+	color: #f4f6ff;
+	content: attr(title);
+	font-family: "Arial Narrow", "Barlow Semi Condensed", Arial, sans-serif;
+	font-size: 13px;
+	font-weight: 700;
+	left: 0;
+	letter-spacing: 0.06em;
+	line-height: 1.2;
+	opacity: 0;
+	overflow: hidden;
+	padding: 18px 8px 6px;
+	pointer-events: none;
+	position: absolute;
+	right: 0;
+	text-align: center;
+	text-overflow: ellipsis;
+	text-transform: uppercase;
+	transition: opacity 0.3s;
+	white-space: nowrap;
+}
+
+#body ul#imagebox li a[title]:hover::after {
+	opacity: 1;
+	transition-duration: 0s;
+}
+
+#body ul#imagebox li.previous a[title]::after,
+#body ul#imagebox li.next a[title]::after {
+	display: none;
+}
+
+/* previous and next: steel chevrons that turn cyan */
+#body div.imagebox li.previous a,
+#body div.imagebox li.next a {
+	background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16'%3E%3Cpath d='M8 1 2 8l6 7' fill='none' stroke='%23a7b9d7' stroke-width='2'/%3E%3C/svg%3E") center / 10px 16px no-repeat;
+	filter: none;
+	height: 100%;
+	width: 100%;
+}
+
+#body div.imagebox li.next a {
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16'%3E%3Cpath d='M2 1l6 7-6 7' fill='none' stroke='%23a7b9d7' stroke-width='2'/%3E%3C/svg%3E");
+}
+
+#body div.imagebox li.previous a:hover {
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16'%3E%3Cpath d='M8 1 2 8l6 7' fill='none' stroke='%238bd6f2' stroke-width='2'/%3E%3C/svg%3E");
+	filter: none;
+}
+
+#body div.imagebox li.next a:hover {
+	background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 16'%3E%3Cpath d='M2 1l6 7-6 7' fill='none' stroke='%238bd6f2' stroke-width='2'/%3E%3C/svg%3E");
+	filter: none;
+}
+
+#body div.imagebox li.previousoff a,
+#body div.imagebox li.nextoff a {
+	opacity: 0.3;
+}
+
+/* ================= the Articles box's inline article is clamped ================= */
+#body div.normalbox div.table div.rowcontentnext {
+	max-height: 380px;
+	-webkit-mask-image: linear-gradient(to bottom, #000 70%, rgba(0, 0, 0, 0));
+	mask-image: linear-gradient(to bottom, #000 70%, rgba(0, 0, 0, 0));
+	overflow: hidden;
+}
+
+/* ================= boxes left out ================= */
+/* As on openQ4's and FnQL's pages: Embed Buttons (#modsbuttons for
+   visitors, #embedbuttons for the owner), Style, Tags and "You may also
+   like". Delete this rule to bring them back. */
+#body #modsbuttons,
+#body #embedbuttons,
+#body #modsstyle,
+#body #tagsform,
+#body #menulinksmods {
+	display: none;
+}
+
+/* ================= forum tables ================= */
+#body table.tableforum {
+	background: #101932;
+	border-color: #1b284a;
+}
+
+#body table.tableforum th,
+#body table.tableforum thead td {
+	background: #1b284a;
+	border-color: #1b284a;
+	color: #a7b9d7;
+	font-family: "Arial Narrow", "Barlow Semi Condensed", Arial, sans-serif;
+	font-weight: 700;
+	letter-spacing: 0.08em;
+	text-transform: uppercase;
+}
+
+#body table.tableforum td {
+	background: #101932;
+	border-color: #1b284a;
+	color: rgba(244, 246, 255, 0.88);
+}
+
+#body table.tableforum tr:nth-of-type(2n) td {
+	background: #131e3c;
+}
+
+#body table.tableforum tr:hover td {
+	background: rgba(67, 99, 199, 0.16);
+}
+
+/* ================= pop-ups (Colorbox) ================= */
+#cboxOverlay {
+	background: #04060d;
+	opacity: 0.85;
+}
+
+#colorbox,
+#cboxWrapper,
+#cboxContent,
+#cboxLoadedContent {
+	background: #101932;
+	color: rgba(244, 246, 255, 0.88);
+}
+
+#colorbox {
+	box-shadow: 0 0 0 1px #1b284a, 0 18px 50px rgba(0, 0, 0, 0.9);
+}
+
+/* ================= footer: void under a blue rule with an orange lead ================= */
+#footer {
+	background:
+		linear-gradient(to right, #ef8a3b 0, #ef8a3b 56px, #4363c7 56px, rgba(67, 99, 199, 0.35) 50%, rgba(67, 99, 199, 0) 90%) left top / 100% 2px no-repeat,
+		linear-gradient(to bottom, rgba(8, 11, 24, 0.85), #080b18);
+	border-top: 0;
+	color: #a7b9d7;
+	padding-top: 14px;
+}
+
+#footer a {
+	color: #a7b9d7;
+}
+
+#footer a:hover {
+	color: #f4f6ff;
+}
+
+/* ================= phones ================= */
+/* A coarse pointer on a device no wider than 480 px: ModDB's page is laid
+   out 980 px wide there, so the page becomes a 392 px column zoomed 2.5x
+   (as on openQ4). vw units would scale twice under zoom, so every hero
+   size is restated in px for that column. */
+@media (hover: none) and (pointer: coarse) and (max-device-width: 480px) {
+	html {
+		-webkit-text-size-adjust: 100%;
+		text-size-adjust: 100%;
+	}
+
+	#body {
+		zoom: 2.5;
+	}
+
+	html body div#body {
+		max-width: none;
+		min-width: 0;
+		width: 392px;
+	}
+
+	html body div#body div.container {
+		padding: 0 8px;
+	}
+
+	/* the chrome strip: logo and a scrolling row of site tabs */
+	#body header {
+		margin: 0 -8px;
+	}
+
+	#body #header a.logo {
+		left: 8px;
+		width: 72px;
+	}
+
+	#body #subheader {
+		left: 88px;
+		overflow-x: auto;
+		right: 0;
+		white-space: nowrap;
+	}
+
+	#body #subheader ul.tabs li a:not(li li a) {
+		font-size: 13px;
+		letter-spacing: 0.04em;
+		padding: 0 6px;
+	}
+
+	#body #header #searchbox {
+		display: none;
+	}
+
+	/* one column */
+	#body div.column.span-300-alt,
+	#body div.column.span-300 {
+		float: none;
+		margin-left: 0;
+		width: auto;
+	}
+
+	/* the hero, stacked: scene on top, title field below */
+	#body div.headerbox {
+		border-top-width: 6px;
+		height: auto;
+		margin: 0 -8px 16px;
+	}
+
+	#body div.headerbox::before {
+		width: 6px;
+	}
+
+	#body div.headerbox::after {
+		height: 235px;
+		left: 0;
+		-webkit-mask-image: linear-gradient(to bottom, #000 0, #000 55%, rgba(0, 0, 0, 0) 100%);
+		mask-image: linear-gradient(to bottom, #000 0, #000 55%, rgba(0, 0, 0, 0) 100%);
+		width: auto;
+	}
+
+	#body div.headerbox div.headercorner {
+		background: none;
+		height: auto;
+		padding-top: 150px;
+	}
+
+	#body div.headerbox div.title {
+		gap: 12px;
+		padding: 0 16px 20px 22px;
+	}
+
+	#body div.headerbox div.title::before {
+		font-size: 11px;
+	}
+
+	#body div.headerbox h2 a {
+		width: 340px;
+	}
+
+	#body div.headerbox h2::after {
+		margin-top: 12px;
+		width: 340px;
+	}
+
+	#body div.headerbox h3 {
+		font-size: 11px;
+	}
+
+	#body div.headerbox h3::after {
+		font-size: 16px;
+		margin-top: 12px;
+	}
+
+	#body div.headerbox div.title::after {
+		width: 340px;
+	}
+
+	#body div.headerbox nav {
+		height: 46px;
+		overflow-x: auto;
+		padding-left: 8px;
+	}
+
+	#body div.headerbox nav::after {
+		display: none;
+	}
+
+	#body div.headerbox ul.menu {
+		flex-wrap: nowrap;
+		margin-left: 0;
+	}
+
+	#body div.headerbox ul.menu li {
+		flex: none;
+	}
+
+	#body div.headerbox ul.menu li a {
+		font-size: 13px;
+		letter-spacing: 0.06em;
+		line-height: 44px;
+		padding: 0 10px;
+	}
+
+	/* screenshots three to a row under a full-width arrow pair */
+	#body ul#imagebox {
+		grid-auto-flow: row;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+	}
+
+	#body ul#imagebox li.previous,
+	#body ul#imagebox li.next {
+		height: 28px;
+	}
+
+	#body ul#imagebox li.previous {
+		grid-column: 1;
+	}
+
+	#body ul#imagebox li.next {
+		grid-column: 3;
+	}
+
+	#profiledescription p,
+	#profiledescription ul,
+	#profiledescription ol,
+	#profiledescription blockquote {
+		max-width: none;
+	}
+}
+
+/* ================= motion preference ================= */
+@media (prefers-reduced-motion: reduce) {
+	a,
+	a.button,
+	div.headerbox ul.menu li,
+	div.normalbox div.table div.row,
+	div.normalboxreadmore .readmore,
+	div.normalbox input[type="submit"],
+	div.normalbox span.actions a,
+	#subheader ul.tabs li ul,
+	#subheader ul.tabs li ul li a,
+	#body #searchbox input.text,
+	#body #searchbox form.search input.button,
+	#body ul#imagebox li a[title]::after,
+	div.imagebox li a img {
+		transition: none;
+	}
+
+	#subheader ul.tabs li ul {
+		transform: none;
+	}
+}

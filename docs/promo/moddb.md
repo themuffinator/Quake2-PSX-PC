@@ -167,3 +167,28 @@ The wide `940×370` banner and the `600×800` portrait cover do not fit a form s
 | **Gallery 10 (Mission UI)** | `framed/q2psx_framed_mission_panel.png` | `1686×985` | BASE0 — original PlayStation mission computer briefing panel |
 
 *Tip:* ModDB also accepts raw unmodified captures if you prefer borderless full-screen lightbox shots — all 12 clean `0.5.0` captures are saved separately in `.branding/promo/captures/`.
+
+## 5. Profile Theme (Custom CSS)
+
+The profile wears a full-width theme built after the kit's 16:9 hero cover (`brand/q2psx_hero_1920x1080.png`). The profile header becomes a landing hero: the orange badge, the Q2PSX-PC wordmark, both straplines with the rule, a lead line and the three numbered points. SECURITY sits behind them in native pixels, feathered in from the right, and the profile tabs form the hero's bottom bar. The page fills the window from 1920 down to ModDB's 980 px minimum. Phones get a stacked single column instead.
+
+**Applied 8 Dec 2026** (142,261 characters, checked against the stored copy after saving).
+
+| Step | What to do |
+| --- | --- |
+| Source | [`moddb-theme.css`](moddb-theme.css) (tracked). Its header comment lists the design rules and every breakpoint. |
+| Build | `python scripts/build_moddb_theme.py` generates the wordmark, strapline and points SVGs and the native SECURITY crop into `.branding/promo/moddb/theme/`. It inlines them and writes `.branding/promo/moddb/q2psx-moddb-theme.css`. That file embeds a game capture, so it stays gitignored. |
+| Apply | Open **customize** on the profile, paste the whole built file into **Custom CSS** and click **Save profile**. Paste the built file, never the source. |
+| Rules | ModDB rejects the whole field for any `<`, `>`, non-ASCII character, backslash or `@import`. It silently drops a save that names one of its advertising classes, even in a comment. The build refuses all of these. The theme never hides or restyles ModDB's ads. |
+
+**Previewing an edit without saving.** A ModDB page cannot fetch from your machine, because Chrome's Local Network Access blocks a public page from reaching loopback. So the preview carries the CSS the other way:
+
+1. Run `python scripts/build_moddb_theme.py --serve`.
+2. Open `http://127.0.0.1:8765/?to=https://www.moddb.com/mods/q2psx-pc`. The page fetches the latest build and navigates to the profile with the CSS in the URL fragment, which the browser never sends to ModDB's server.
+3. Run this line in the profile tab's console. It swaps any saved theme for the new one, in that tab only:
+
+```js
+document.querySelectorAll('style').forEach(e => e.textContent.length > 50000 && e.remove()); const s = document.createElement('style'); s.textContent = decodeURIComponent(location.hash.slice(13)); document.head.append(s); history.replaceState(null, '', location.pathname);
+```
+
+While the profile is in setup, ModDB shows only the header, the summary and the setup steps. The description, the screenshot strip and the two columns appear after **Go Live**. To check those before then, preview on any live mod page; the console line also removes that page's own theme.
