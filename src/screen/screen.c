@@ -1032,6 +1032,22 @@ void q2_screen_place(const q2_screen *s, q2_screen_fit fit, int win_w, int win_h
     px = (double)fx + (double)(shown->x1 - neutral->x1) * kx;
     py = (double)fy + (double)(shown->y1 - neutral->y1) * ky;
 
+    /* Adaptive aspect mode sizes buf[] to the window's shape rather than the
+     * fixed 512x248/240 console raster, so the full adaptive buffer fills the
+     * fitted rectangle (matching the OpenGL path and menu pointer inversion). */
+    if (fit == Q2_SCREEN_FIT_AUTO && s->adaptive &&
+        s->buf[0].width > 0 && s->buf[0].height > 0) {
+        out->src_x = 0;
+        out->src_y = 0;
+        out->src_w = s->buf[0].width;
+        out->src_h = s->buf[0].height;
+        out->dst_x = (float)px;
+        out->dst_y = (float)(py - (double)shown->vram_y * ky);
+        out->dst_w = (float)fw;
+        out->dst_h = (float)fh;
+        return;
+    }
+
     /*
      * What it scans: `cols` pixels from the start of its buffer's row, `rows`
      * rows from vram_y. Every buffer in this game sits at VRAM y = 0, so vram_y

@@ -322,6 +322,15 @@ typedef struct client_fx_pose {
     bool              valid;    /* a draw has posed it since the load */
 } client_fx_pose;
 
+#define CLIENT_MAP_COUNTERS_MAX 16u
+
+typedef struct client_map_counters {
+    char                   map[64];
+    q2_save_level_counters counters;
+    u32                    reenter_kills_floor;
+    u32                    reenter_placed_floor;
+} client_map_counters;
+
 typedef struct client {
     disc            *disc;
     q2_build_id      build;
@@ -1129,6 +1138,10 @@ typedef struct client {
     u32               secret_seen_count;
     u32               zone_dead[Q2_SAVE_LEVEL_ZONES];
     u32               zone_placed[Q2_SAVE_LEVEL_ZONES];
+    client_map_counters map_counters[CLIENT_MAP_COUNTERS_MAX];
+    u32               map_counters_count;
+    u32               reenter_kills_floor;
+    u32               reenter_placed_floor;
     /*
      * How many of those secrets had `msc_secret` in the level's bank to chime
      * with (0x80028F98). Bank presence, not voices started, so it means the
@@ -6041,6 +6054,8 @@ static void client_level_tally(const client *c, u32 *dead, u32 *placed)
 
     *dead   = d + res_dead;
     *placed = p + res_placed;
+    if (c->reenter_kills_floor  > *dead)   *dead   = c->reenter_kills_floor;
+    if (c->reenter_placed_floor > *placed) *placed = c->reenter_placed_floor;
 }
 
 /*
@@ -6414,6 +6429,129 @@ static bool client_name_eq(const char *a, const char *b)
             return false;
     }
     return *a == '\0' && *b == '\0';
+}
+
+/*
+ * Per-map secret and kill-slot history across map switches within a unit
+ * (e.g. BASE2 -> BASE3 -> BASE2 in Unit 1).
+ *
+ * Retail's GamePlayerLoadSave calls 0x80022210(MapTitle) at 0x8003DD9C on
+ * every level entry, reloading secrets_found, secrets_total, kills_found and
+ * kills_total from the existing row in the unit's 6-row mission table.
+ * Without restoring these when re-entering a previously visited map,
+ * client_load_zone zeroed secrets_found and zone_dead[] on !carry_same_map
+ * and the very next client_mission_update overwrote the map's mission row
+ * back to 0/N.
+ */
+static void client_map_counters_clear(client *c)
+{
+    c->map_counters_count   = 0;
+    c->reenter_kills_floor  = 0;
+    c->reenter_placed_floor = 0;
+}
+
+static void client_map_counters_drop(client *c, const char *map)
+{
+    u32 i;
+
+    c->reenter_kills_floor  = 0;
+    c->reenter_placed_floor = 0;
+    if (!map || !map[0])
+        return;
+    for (i = 0; i < c->map_counters_count; i++) {
+        if (client_name_eq(c->map_counters[i].map, map)) {
+            if (i + 1u < c->map_counters_count)
+                c->map_counters[i] = c->map_counters[c->map_counters_count - 1u];
+            c->map_counters_count--;
+            return;
+        }
+    }
+}
+
+static void client_map_counters_stash(client *c)
+{
+    client_map_counters *entry = NULL;
+    u32 i;
+
+    if (!c->map[0])
+        return;
+    for (i = 0; i < c->map_counters_count; i++) {
+        if (client_name_eq(c->map_counters[i].map, c->map)) {
+            entry = &c->map_counters[i];
+            break;
+        }
+    }
+    if (!entry) {
+        if (c->map_counters_count >= CLIENT_MAP_COUNTERS_MAX)
+            return;
+        entry = &c->map_counters[c->map_counters_count++];
+        memset(entry, 0, sizeof(*entry));
+        snprintf(entry->map, sizeof(entry->map), "%s", c->map);
+    }
+
+    entry->counters.secrets_found     = c->secrets_found;
+    entry->counters.secret_seen_count = c->secret_seen_count;
+    if (entry->counters.secret_seen_count > Q2_SAVE_SECRETS_SEEN)
+        entry->counters.secret_seen_count = Q2_SAVE_SECRETS_SEEN;
+    for (i = 0; i < entry->counters.secret_seen_count; i++)
+        entry->counters.secret_seen[i] = c->secret_seen[i];
+    for (i = 0; i < Q2_SAVE_LEVEL_ZONES; i++) {
+        entry->counters.zone_dead[i]   = c->zone_dead[i];
+        entry->counters.zone_placed[i] = c->zone_placed[i];
+    }
+    entry->reenter_kills_floor  = c->reenter_kills_floor;
+    entry->reenter_placed_floor = c->reenter_placed_floor;
+}
+
+static void client_map_counters_restore(client *c, const char *map)
+{
+    const client_map_counters *entry = NULL;
+    u32 i;
+
+    if (map && map[0]) {
+        for (i = 0; i < c->map_counters_count; i++) {
+            if (client_name_eq(c->map_counters[i].map, map)) {
+                entry = &c->map_counters[i];
+                break;
+            }
+        }
+    }
+
+    if (entry) {
+        u32 max_seen = (u32)(sizeof(c->secret_seen) / sizeof(c->secret_seen[0]));
+
+        c->secrets_found     = entry->counters.secrets_found;
+        c->secret_seen_count = entry->counters.secret_seen_count;
+        if (c->secret_seen_count > max_seen)
+            c->secret_seen_count = max_seen;
+        for (i = 0; i < c->secret_seen_count; i++)
+            c->secret_seen[i] = entry->counters.secret_seen[i];
+        for (i = 0; i < Q2_SAVE_LEVEL_ZONES; i++) {
+            c->zone_dead[i]   = entry->counters.zone_dead[i];
+            c->zone_placed[i] = entry->counters.zone_placed[i];
+        }
+        c->reenter_kills_floor  = entry->reenter_kills_floor;
+        c->reenter_placed_floor = entry->reenter_placed_floor;
+    }
+
+    /* 0x80022210 fallback: if we returned to a previously visited map after a
+     * save/load in another map of the same unit, reload its recorded secrets
+     * and preserve its kill floor from the unit's mission row. */
+    if (c->mission_row >= 0) {
+        int rs = 0, rk = 0, rkt = 0;
+
+        if (q2_mission_get_counts(&c->mission, c->mission_row,
+                                  &rs, NULL, &rk, &rkt)) {
+            if ((u32)rs > c->secrets_found)
+                c->secrets_found = (u32)rs;
+            if (!entry) {
+                if ((u32)rk > c->reenter_kills_floor)
+                    c->reenter_kills_floor = (u32)rk;
+                if ((u32)rkt > c->reenter_placed_floor)
+                    c->reenter_placed_floor = (u32)rkt;
+            }
+        }
+    }
 }
 
 /*
@@ -9171,6 +9309,9 @@ static bool client_load_zone(client *c, const char *map, int index)
      * holds it, after the incoming archives have passed preflight.
      */
     client_zone_stash(c);
+    if (map_change && !c->restoring_save && !c->new_game_loading &&
+        !c->mp_enabled && c->map[0] && c->mission_row >= 0)
+        client_map_counters_stash(c);
     if (!c->new_game_loading) client_native_lifts_capture(c);
 
     /* ReloadLevelData also calls killallsounds (0x800793D8), even when the
@@ -10634,14 +10775,22 @@ static bool client_load_zone(client *c, const char *map, int index)
                  */
                 c->secrets_total     = 0;
                 if (!c->carry_same_map) {
-                    c->secrets_found     = 0;
-                    c->secret_seen_count = 0;
+                    c->secrets_found        = 0;
+                    c->secret_seen_count    = 0;
                     /* The kill slots are the same question about the other
                      * column: a zone gate must not throw away the kills made
                      * before it, and a level change must. See `zone_dead`. */
                     memset(c->zone_dead,   0, sizeof(c->zone_dead));
                     memset(c->zone_placed, 0, sizeof(c->zone_placed));
-                    c->secret_sounds     = 0;
+                    c->reenter_kills_floor  = 0;
+                    c->reenter_placed_floor = 0;
+                    c->secret_sounds        = 0;
+                    /* Re-entering a previously visited map in the same unit
+                     * (e.g. BASE2 -> BASE3 -> BASE2) restores its secrets and
+                     * per-zone kill history instead of wiping the mission row. */
+                    if (map_change && !c->restoring_save &&
+                        !c->new_game_loading && !c->mp_enabled)
+                        client_map_counters_restore(c, map);
                 }
                 {
                     q2_event_record rec;
@@ -17371,6 +17520,10 @@ static bool client_apply_save(client *c, const q2_save *s)
     c->restoring_save = NULL;
     q2_event_store_free(&previous_history);
     q2_zone_history_free(&previous_zones);
+    if (c->restarting)
+        client_map_counters_drop(c, s->map);
+    else
+        client_map_counters_clear(c);
 
     rc = q2_save_apply(s, &c->sim[0], NULL, c->build.serial, c->map);
     if (rc != Q2_OK) {
@@ -19717,9 +19870,12 @@ static void client_uplink_build_ot(client *c)
     s32 left = 240, h = 256 - c->uplink_scroll, y = 0;
     u8 v = (u8)c->uplink_scroll;
     u32 band, page = 0;
+    u32 ui_first;
 
     if (!c->uplink_open)
         return;
+
+    ui_first = c->ot.prim_count;
 
     /* +0x2364(40,20, 192x128, palette 1, page 4 + (cc >> 1), colour f,f,f):
      * SPRT code 0x66, v = (cc & 1) * 128, GetTPage(4bpp, abr 1). */
@@ -19776,6 +19932,11 @@ static void client_uplink_build_ot(client *c)
             v = 0;
         }
     }
+
+    /* Q2_UPLINK_OT_BUCKET lives in viewport 0's slice rather than the overlay
+     * slice, so q2_screen_compose does not auto-fit it. Centre and scale the
+     * 512x240 uplink canvas inside adaptive (widescreen/tall) framebuffers. */
+    q2_screen_ui_range(&c->screen, -1, &c->ot, ui_first, false);
 }
 
 /*
@@ -20012,6 +20173,7 @@ static void client_start_game(client *c)
      */
     q2_mission_init(&c->mission);
     c->mission_row = -1;
+    client_map_counters_clear(c);
 
     /* And the same memset takes the EVE_ blocks with it: a new game is the one
      * thing in the image that empties save memory, which is why a map walked
@@ -20212,6 +20374,7 @@ static void client_selfplay_begin(client *c)
 
     q2_mission_init(&c->mission);
     c->mission_row = -1;
+    client_map_counters_clear(c);
     q2_event_store_clear(&c->event_store);
     memset(&c->native_mission, 0, sizeof(c->native_mission));
     c->native_mission.boss2_quake_time = Q2_NATIVE_QUAKE_INACTIVE;
@@ -25766,6 +25929,7 @@ no_window:
                  */
                 q2_mission_clear_rows(&c.mission);
                 c.mission_row = -1;
+                client_map_counters_clear(&c);
                 /* The block is what the console clears, so the snapshot's copy
                  * goes with it — a save written from a stale capture would
                  * otherwise restore the unit that has just ended. */

@@ -1234,6 +1234,30 @@ static void test_place(void)
           near_f(bx, 512.0) && near_f(by, 240.0),
           "the far corner maps to (%.2f,%.2f), expected (512,240)", bx, by);
 
+    /* Adaptive 16:9 placement uses the resized buffer instead of cropping at
+     * native disp.width (512), keeping SDL presentation and menu pointer
+     * coordinates centered in maximized windows. */
+    {
+        int fx = 0, fy = 0, fw = 0, fh = 0;
+        q2_screen_install_video(&s, 0, 24);
+        q2_screen_shown_range(&s, &r);
+        CHECK(q2_screen_resize(&s, true, 1920, 1080) == Q2_OK, "adaptive resize");
+        q2_screen_fit_rect(&s, Q2_SCREEN_FIT_AUTO, 1920, 1080, &fx, &fy, &fw, &fh);
+        q2_screen_place(&s, Q2_SCREEN_FIT_AUTO, 1920, 1080, &n, &r, &p);
+        CHECK(p.src_x == 0 && p.src_y == 0 &&
+              p.src_w == s.buf[0].width && p.src_h == s.buf[0].height,
+              "adaptive auto: src (%d,%d %dx%d), expected full adaptive buffer %dx%d",
+              p.src_x, p.src_y, p.src_w, p.src_h, s.buf[0].width, s.buf[0].height);
+        CHECK(near_f(p.dst_x, (double)fx) && near_f(p.dst_y, (double)fy) &&
+              near_f(p.dst_w, (double)fw) && near_f(p.dst_h, (double)fh),
+              "adaptive auto: dst (%.2f,%.2f %.2fx%.2f), expected (%d,%d %dx%d)",
+              p.dst_x, p.dst_y, p.dst_w, p.dst_h, fx, fy, fw, fh);
+        CHECK(q2_screen_window_to_buffer(&p, fx + fw * 0.5, fy + fh * 0.5, &bx, &by) &&
+              near_f(bx, s.buf[0].width * 0.5) && near_f(by, s.buf[0].height * 0.5),
+              "adaptive auto: fit centre maps to (%.2f,%.2f), expected (%.2f,%.2f)",
+              bx, by, s.buf[0].width * 0.5, s.buf[0].height * 0.5);
+    }
+
     q2_screen_free(&s);
 }
 

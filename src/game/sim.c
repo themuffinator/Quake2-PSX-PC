@@ -2796,20 +2796,16 @@ static void wish_to_world(q2_sim *sim, bool moving, s32 dt)
          * strafing tips the ladder and swimming axes very slightly, which the
          * hand-rolled yaw/pitch block here could not express at all.
          *
-         * ON THE PITCH SIGN, which an audit flagged and which is NOT a bug:
-         * retail's RotMatrix puts -sin(pitch) in m12 and 0x8006F220 then negates
-         * the summed middle row, so retail's forward carries +sin(pitch_retail).
-         * This port's pitch runs the other way throughout — the camera's own
-         * forward axis is `q2_rotation_yaw_pitch`'s row 2, whose Y is -sin, and
-         * `q2_sim_aim` is -sin to match. Movement, camera and aim therefore all
-         * agree with each other, which is the only invariant that matters:
-         * forward goes where you are looking. Flipping the sign here alone would
-         * send you DOWN a ladder while looking up. So the port's angle is
-         * negated into retail's convention on the way in and the whole retail
-         * form is used from there, which reduces exactly to the old expression
-         * when roll is zero.
+         * `p->pitch` IS retail's object+0xE6 (negative looks up, positive looks
+         * down — the camera converts via client_view_pitch() when feeding
+         * q2_rotation_view, and q2_sim_aim uses +sin(p->pitch) directly).
+         * Retail's RotMatrix puts -sin(pitch) in m[1][2] and 0x8006F220 then
+         * negates the summed middle row, giving +sin(pitch)*fwd: negative (up,
+         * since +Y is down) when looking up, positive (down) when looking down.
+         * Passing -p->pitch here was a holdover from before the player pitch
+         * sign matched retail and inverted ladder climbing and swimming.
          */
-        q2_rotation_euler(m, -(s32)p->pitch, p->yaw, p->roll);
+        q2_rotation_euler(m, p->pitch, p->yaw, p->roll);
 
         /* 0x8006F200/0x8006F220: each row is summed, shifted, and only then is
          * the middle one negated — one LSB from negating the product instead. */

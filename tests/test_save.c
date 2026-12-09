@@ -677,10 +677,16 @@ static void test_round_trip(void)
         memset(&back, 0, sizeof(back));
         check(q2_save_read(&back, tmp_path()) == Q2_OK, "movers read back");
 
-        /* Applied to a set built fresh — everything shut, timers full. */
+        /* Applied to a set built fresh — everything shut, portals sealed. */
         memset(set.movers, 0, 2 * sizeof(q2_mover));
         set.movers[0].item_offset = 0x240;
+        set.movers[0].portal_node = -1;
+        set.movers[0].partner     = 1;
+        set.movers[0].sealed      = 1;
         set.movers[1].item_offset = 0x240;
+        set.movers[1].portal_node = 42;
+        set.movers[1].partner     = 0;
+        set.movers[1].sealed      = 1;
         q2_save_apply_movers(&back, &set);
 
         check_eq_i(set.movers[0].state, 3, "the open leaf reopens");
@@ -688,6 +694,13 @@ static void test_round_trip(void)
         check_eq_i(set.movers[0].wait_timer, 1200, "and its countdown");
         check_eq_i(set.movers[1].state, 1, "the other leaf is its own state");
         check_eq_i(set.movers[1].offset, -700, "and travelled the other way");
+        check_eq_i(set.movers[1].sealed, 0, "restoring an open door unseals its portal");
+
+        /* A closed door keeps its portal sealed on restore. */
+        back.movers[0].state = 0; back.movers[0].offset = 0;
+        back.movers[1].state = 0; back.movers[1].offset = 0;
+        q2_save_apply_movers(&back, &set);
+        check_eq_i(set.movers[1].sealed, 1, "restoring a closed door seals its portal");
 
         free(set.movers);
         q2_save_free(&out);

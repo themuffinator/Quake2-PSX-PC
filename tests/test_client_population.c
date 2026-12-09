@@ -76,6 +76,70 @@ static void test_synthetic_batch(void)
     q2_level_reset();
 }
 
+static void test_synthetic_map_reentry_secrets(void)
+{
+    client *c = calloc(1, sizeof(*c));
+    int s = 0, st = 0, k = 0, kt = 0;
+    if (!c) exit(2);
+
+    q2_mission_init(&c->mission);
+    snprintf(c->map, sizeof(c->map), "BASE2");
+    c->mission_row = q2_mission_register(&c->mission, "Installation");
+    CHECK(c->mission_row == 0);
+    c->secrets_total = 2;
+    c->secrets_found = 2;
+    c->secret_seen[0] = 0x120;
+    c->secret_seen[1] = 0x240;
+    c->secret_seen_count = 2;
+    c->zone_dead[0] = 18;
+    c->zone_placed[0] = 18;
+    c->zone_dead[1] = 5;
+    c->zone_placed[1] = 5;
+    client_mission_update(c);
+
+    /* Leaving BASE2 for BASE3 stashes BASE2's secrets and per-zone kills. */
+    client_map_counters_stash(c);
+    snprintf(c->map, sizeof(c->map), "BASE3");
+    c->mission_row = q2_mission_register(&c->mission, "Comm Centre");
+    c->secrets_found = 0;
+    c->secret_seen_count = 0;
+    memset(c->zone_dead, 0, sizeof(c->zone_dead));
+    memset(c->zone_placed, 0, sizeof(c->zone_placed));
+    client_map_counters_restore(c, "BASE3");
+    CHECK(c->secrets_found == 0);
+
+    /* Returning from BASE3 back to BASE2 restores both secrets and kills. */
+    client_map_counters_stash(c);
+    snprintf(c->map, sizeof(c->map), "BASE2");
+    c->mission_row = q2_mission_register(&c->mission, "Installation");
+    c->secrets_found = 0;
+    c->secret_seen_count = 0;
+    memset(c->zone_dead, 0, sizeof(c->zone_dead));
+    memset(c->zone_placed, 0, sizeof(c->zone_placed));
+    client_map_counters_restore(c, "BASE2");
+    CHECK(c->secrets_found == 2 && c->secret_seen_count == 2);
+    CHECK(c->zone_dead[0] == 18 && c->zone_dead[1] == 5);
+    client_mission_update(c);
+    CHECK(q2_mission_get_counts(&c->mission, 0, &s, &st, &k, &kt));
+    CHECK(s == 2 && st == 2 && k == 23 && kt == 23);
+
+    /* 0x80022210 fallback: even if the in-memory per-map cache was cleared
+     * (e.g. saved and reloaded while in BASE3), returning to BASE2 still
+     * reloads its 2/2 secrets and kill floor from the unit mission row. */
+    client_map_counters_clear(c);
+    c->secrets_found = 0;
+    c->secret_seen_count = 0;
+    memset(c->zone_dead, 0, sizeof(c->zone_dead));
+    memset(c->zone_placed, 0, sizeof(c->zone_placed));
+    client_map_counters_restore(c, "BASE2");
+    CHECK(c->secrets_found == 2);
+    client_mission_update(c);
+    CHECK(q2_mission_get_counts(&c->mission, 0, &s, &st, &k, &kt));
+    CHECK(s == 2 && st == 2 && k == 23 && kt == 23);
+
+    free(c);
+}
+
 static bool named_call(client *c, q2_uf_prim prim, const char *name,
                          q2_event_item *out, u8 *index)
 {
@@ -3300,11 +3364,60 @@ static void test_disc_restart(const char *disc_path, const char *output)
            c->zone_index, inv->health, inv->weapons);
     restart_shot(c, output, "restart-legacy-reload");
     close_client(c);
+
+    /* Backtracking within a unit: BASE2 (2/2 secrets) -> BASE3 -> BASE2 keeps
+     * BASE2's 2/2 secrets in the mission table, both live and after a cold
+     * save/load taken in BASE3. */
+    {
+        int rs = 0, rst = 0, rk = 0, rkt = 0, base2_row;
+        c = open_client(disc_path);
+        CHECK(client_load_zone(c, "BASE2", 0));
+        base2_row = c->mission_row;
+        CHECK(base2_row >= 0 && c->secrets_total == 2);
+        c->secrets_found = 2;
+        c->secret_seen[0] = 0x10;
+        c->secret_seen[1] = 0x20;
+        c->secret_seen_count = 2;
+        client_mission_update(c);
+        CHECK(q2_mission_get_counts(&c->mission, base2_row, &rs, &rst, &rk, &rkt) &&
+              rs == 2 && rst == 2);
+
+        c->carry_player = true;
+        c->carry_same_map = false;
+        CHECK(client_load_zone(c, "BASE3", 0));
+        CHECK(c->secrets_found == 0);
+        client_mission_update(c);
+
+        /* Return directly from BASE3 to BASE2. */
+        c->carry_player = true;
+        c->carry_same_map = false;
+        CHECK(client_load_zone(c, "BASE2", 2));
+        CHECK(c->mission_row == base2_row);
+        CHECK(c->secrets_found == 2 && c->secrets_total == 2);
+        client_mission_update(c);
+        CHECK(q2_mission_get_counts(&c->mission, base2_row, &rs, &rst, &rk, &rkt) &&
+              rs == 2 && rst == 2);
+
+        /* Return to BASE3, cold save/load there, then return to BASE2 again. */
+        c->carry_player = true;
+        c->carry_same_map = false;
+        CHECK(client_load_zone(c, "BASE3", 0));
+        c = cold_population_save(c, disc_path, output);
+        c->carry_player = true;
+        c->carry_same_map = false;
+        CHECK(client_load_zone(c, "BASE2", 2));
+        CHECK(c->mission_row == base2_row && c->secrets_found == 2);
+        client_mission_update(c);
+        CHECK(q2_mission_get_counts(&c->mission, base2_row, &rs, &rst, &rk, &rkt) &&
+              rs == 2 && rst == 2);
+        close_client(c);
+    }
 }
 
 int main(int argc, char **argv)
 {
     test_synthetic_batch();
+    test_synthetic_map_reentry_secrets();
     if (argc >= 3 && !strcmp(argv[1], "--native-lifecycle"))
         test_disc_native_lifecycle(argv[2], argc >= 4 ? argv[3] : NULL);
     if (argc >= 3 && !strcmp(argv[1], "--restart"))

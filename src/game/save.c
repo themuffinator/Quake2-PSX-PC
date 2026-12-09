@@ -2333,6 +2333,20 @@ void q2_save_apply_movers(const q2_save *s, q2_mover_set *set)
             break;
         }
     }
+
+    /* Re-derive every door's portal seal from its restored displacement (and
+     * its partner's for a double door). A door saved open — especially a
+     * WAIT_NEVER door that never moves again — otherwise kept the sealed=1
+     * set at construction and rendered solid black through the open doorway. */
+    for (j = 0; j < set->count; j++) {
+        q2_mover *m = &set->movers[j];
+        if (m->portal_node >= 0) {
+            bool open = m->offset != 0;
+            if (!open && m->partner >= 0 && (u32)m->partner < set->count)
+                open = set->movers[m->partner].offset != 0;
+            m->sealed = open ? 0 : 1;
+        }
+    }
 }
 
 q2_result q2_save_capture_rotators(q2_save *s, const q2_rotator_set *set)

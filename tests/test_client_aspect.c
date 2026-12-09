@@ -87,6 +87,36 @@ static void menu_pages(void)
         }
         q2_screen_free(&s);
     }
+
+    /* Uplink cutscene sprites (QENDMIS1..5) must centre inside adaptive
+     * widescreen framebuffers instead of staying flush left at x=0..512. */
+    {
+        client *c = calloc(1, sizeof(*c));
+        int ux = 0, uy = 0, uw = 0, uh = 0;
+        u32 pi;
+        if (!c) exit(2);
+        CHECK(q2_screen_init(&c->screen, Q2_VIDEO_PAL) == Q2_OK);
+        q2_screen_set_layout(&c->screen, Q2_SCREEN_LAYOUT_ONE, 1);
+        CHECK(psx_ot_init(&c->ot, Q2_SCREEN_OT_ENTRIES, 64) == Q2_OK);
+        CHECK(q2_screen_resize(&c->screen, true, 1920, 1080) == Q2_OK);
+        q2_screen_ui_rect(&c->screen, -1, &ux, &uy, &uw, &uh);
+        CHECK(ux > 0 && uw == 512);
+        c->uplink_open = true;
+        c->uplink_fade = 128;
+        c->uplink_scroll = 64;
+        client_uplink_build_ot(c);
+        CHECK(c->ot.prim_count == 5);
+        for (pi = 0; pi < c->ot.prim_count; pi++) {
+            const psx_prim *pr = &c->ot.prims[pi];
+            CHECK(pr->xy[0].x >= ux && pr->xy[2].x <= ux + uw);
+        }
+        /* Band 0 starts at ux and band 1 ends at ux + uw. */
+        CHECK(c->ot.prims[1].xy[0].x == ux);
+        CHECK(c->ot.prims[2].xy[2].x == ux + uw);
+        psx_ot_free(&c->ot);
+        q2_screen_free(&c->screen);
+        free(c);
+    }
 }
 
 static void disc_frames(const char *disc, const char *dir)
@@ -132,6 +162,28 @@ static void disc_frames(const char *disc, const char *dir)
         capture(c, dir, "loading", a);
     }
     q2_loading_close(&c->loading);
+    /* QENDMIS1 uplink cutscene centred horizontally in a 16:9 framebuffer. */
+    CHECK(client_load_zone(c, "QENDMIS1", 0));
+    CHECK(c->uplink_open);
+    c->output_width = 1920; c->output_height = 1080;
+    for (p = 0; p < 140; p++) client_uplink_step(c, false);
+    CHECK(c->uplink_fade > 0);
+    client_frame(c);
+    {
+        const psx_framebuffer *fb = q2_screen_front(&c->screen);
+        int ux = 0, uy = 0, uw = 0, uh = 0, x, y;
+        int min_x = fb->width, max_x = -1;
+        q2_screen_ui_rect(&c->screen, -1, &ux, &uy, &uw, &uh);
+        for (y = 0; y < fb->height; y++)
+            for (x = 0; x < fb->width; x++)
+                if (fb->px[y * fb->width + x] != 0) {
+                    if (x < min_x) min_x = x;
+                    if (x > max_x) max_x = x;
+                }
+        CHECK(min_x == ux && max_x == ux + uw - 1);
+        capture(c, dir, "uplink", 3);
+    }
+    c->uplink_open = false;
     for (p = 2; p <= 4; p++) {
         client_mp_configure(c, Q2_MP_DEATHMATCH, p, 10, 10, 3);
         CHECK(client_load_zone(c, "MATRIX5", 0));

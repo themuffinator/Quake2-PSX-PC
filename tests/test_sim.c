@@ -7072,6 +7072,182 @@ static void test_one_random_stream(void)
     q2_sim_free(&sim);
 }
 
+/*
+ * Double-door (MOVER_C) portal sealing (0x80025C14-0x80025C74).
+ *
+ * Leaf 0 ticks before leaf 1 and leaf 1 owns the portal node. Retail skips
+ * the partner-state check whenever settled == 0 (0x80025C28: beq s2, zero,
+ * 0x80025C5C), so opening immediately unseals the portal even though leaf 0
+ * has already left Q2_MV_IDLE. Re-sealing when leaf 1 finishes closing IS
+ * skipped while leaf 0 is still busy.
+ */
+static bool double_door_block_leaf0(u32 mover_index, const s32 delta[3], void *user)
+{
+    bool *block = (bool *)user;
+    (void)delta;
+    return block && *block && mover_index == 0;
+}
+
+static void test_double_door_portal_seal(void)
+{
+    q2_mover     leaves[2];
+    q2_mover_set set;
+    bool         block0 = false;
+    int          i;
+
+    printf("double door portal seal\n");
+
+    memset(leaves, 0, sizeof(leaves));
+    for (i = 0; i < 2; i++) {
+        leaves[i].item_offset   = 0x100;
+        leaves[i].axis          = 0;
+        leaves[i].speed         = 5;
+        leaves[i].target        = i == 0 ? -500 : 500;
+        leaves[i].delay_timer   = 0;
+        leaves[i].delay_reset   = 0;
+        leaves[i].wait_timer    = 50;
+        leaves[i].wait_reset    = 50;
+        leaves[i].node[0]       = (s16)(10 + i);
+        leaves[i].part_count    = 1;
+        leaves[i].blocks_player = 1;
+        leaves[i].sound_pending = Q2_MVSND_NONE;
+        leaves[i].sealed        = 1;
+    }
+    leaves[0].portal_node = -1;
+    leaves[0].partner     = 1;
+    leaves[1].portal_node = 42;
+    leaves[1].partner     = 0;
+
+    set.movers   = leaves;
+    set.count    = 2;
+    set.capacity = 2;
+
+    check_eq_i(leaves[1].sealed, 1, "closed double door starts sealed");
+
+    q2_movers_trigger_item(&set, 0x100);
+    q2_movers_tick(&set, 10, 0); /* IDLE -> DELAY */
+    q2_movers_tick(&set, 10, 0); /* DELAY -> OPENING */
+    q2_movers_tick(&set, 10, 0); /* first step of OPENING: leaf0 busy, leaf1 unseals */
+    check_eq_i(leaves[0].state, Q2_MV_OPENING, "leaf 0 is opening");
+    check_eq_i(leaves[1].state, Q2_MV_OPENING, "leaf 1 is opening");
+    check_eq_i(leaves[1].sealed, 0,
+               "unsealing ignores busy partner (0x80025C28)");
+
+    for (i = 0; i < 12; i++)
+        q2_movers_tick(&set, 10, 0);
+    check_eq_i(leaves[1].state, Q2_MV_OPEN, "double door reaches open");
+    check_eq_i(leaves[1].sealed, 0, "open double door stays unsealed");
+
+    /* Wait expires and both leaves close together; when leaf 1 settles on the
+     * same tick leaf 0 returns to IDLE, the portal re-seals. */
+    for (i = 0; i < 20; i++)
+        q2_movers_tick(&set, 10, 0);
+    check_eq_i(leaves[0].state, Q2_MV_IDLE, "leaf 0 settles closed");
+    check_eq_i(leaves[1].state, Q2_MV_IDLE, "leaf 1 settles closed");
+    check_eq_i(leaves[1].sealed, 1, "closed double door re-seals once both shut");
+
+    /* Re-open, then block leaf 0 while closing so leaf 1 reaches IDLE while
+     * leaf 0 is still busy: re-sealing must be skipped (0x80025C54). */
+    q2_movers_trigger_item(&set, 0x100);
+    for (i = 0; i < 14; i++)
+        q2_movers_tick(&set, 10, 0);
+    check_eq_i(leaves[1].state, Q2_MV_OPEN, "double door reopened");
+    check_eq_i(leaves[1].sealed, 0, "reopened double door unseals again");
+
+    for (i = 0; i < 6; i++)
+        q2_movers_tick(&set, 10, 0); /* drain wait -> CLOSING */
+    block0 = true;
+    for (i = 0; i < 15; i++)
+        q2_movers_tick_blocked(&set, 10, 0, double_door_block_leaf0, &block0);
+    check_eq_i(leaves[1].state, Q2_MV_IDLE, "leaf 1 finished closing");
+    check(leaves[0].state != Q2_MV_IDLE, "leaf 0 stayed busy");
+    check_eq_i(leaves[1].sealed, 0,
+               "sealing waits when partner leaf is still busy");
+}
+
+/*
+ * Ladder and swimming pitch sign (wish_to_world, 0x8003AB60 + 0x8006F220).
+ *
+ * Player pitch matches retail's object+0xE6 (negative looks up, positive looks
+ * down) and +Y is down. Pushing forward while looking up must therefore climb
+ * UP (vel[1] < 0, pos[1] decreases), and looking down must climb DOWN.
+ */
+static void test_ladder_and_swim_pitch(void)
+{
+    q2_sim sim;
+    q2_input in;
+    q2_move_target vol;
+    s32 spawn[3] = { 0, 0, 0 };
+    s32 y0;
+    int i;
+
+    printf("ladder and swim pitch direction\n");
+
+    /* Ladder: inside a 0x1000 volume pressing against the synthetic hull's
+     * +Z wall, so q2_move_step records a horizontal contact normal and
+     * update_contents sets Q2_ENT_WALL_CONTACT. */
+    q2_sim_init(&sim, NULL, 50);
+    if (!open_box_hull(&sim.coll)) {
+        check(false, "the synthetic hull parses for ladder test");
+        return;
+    }
+    sim.coll_ready = true;
+    spawn[0] = HULL_SX / 2;
+    spawn[1] = q2_sim_feet_y(HULL_SY / 2);
+    spawn[2] = HULL_SZ - 100;
+    q2_sim_spawn(&sim, spawn, 0);
+    liquid_volume(&sim, &vol, 0x1000);
+    sim.player[0].pitch = -512; /* looking 45 deg UP */
+
+    memset(&in, 0, sizeof(in));
+    in.forward = Q2_INPUT_FULL;
+    /* Press into the +Z wall so WALL_CONTACT latches. */
+    for (i = 0; i < 6; i++)
+        q2_sim_tick(&sim, &in, Q2_DT_NOMINAL);
+    y0 = sim.player[0].pos[1];
+    for (i = 0; i < 10; i++)
+        q2_sim_tick(&sim, &in, Q2_DT_NOMINAL);
+    check((sim.player[0].ent.flags & Q2_ENT_WALL_CONTACT) != 0,
+          "ladder volume with horizontal normal sets WALL_CONTACT");
+    check(sim.player[0].vel[1] < 0,
+          "looking up on a ladder produces upward velocity (-Y)");
+    check(sim.player[0].pos[1] < y0,
+          "and climbs up the ladder");
+
+    sim.player[0].pitch = 512; /* looking 45 deg DOWN */
+    y0 = sim.player[0].pos[1];
+    for (i = 0; i < 10; i++)
+        q2_sim_tick(&sim, &in, Q2_DT_NOMINAL);
+    check(sim.player[0].vel[1] > 0,
+          "looking down on a ladder produces downward velocity (+Y)");
+    check(sim.player[0].pos[1] > y0,
+          "and climbs down the ladder");
+    q2_sim_free(&sim);
+
+    /* Swimming: UNDERWATER + moving uses the same full-basis path. */
+    q2_sim_init(&sim, NULL, 50);
+    q2_sim_spawn(&sim, spawn, 0);
+    sim.player[0].ground_y = INT32_MAX;
+    sim.env_flags = Q2_ENT_UNDERWATER;
+    sim.player[0].pitch = -512; /* looking 45 deg UP */
+
+    memset(&in, 0, sizeof(in));
+    in.forward = Q2_INPUT_FULL;
+    y0 = sim.player[0].pos[1];
+    for (i = 0; i < 15; i++)
+        q2_sim_tick(&sim, &in, Q2_DT_NOMINAL);
+    check(sim.player[0].vel[1] < 0 && sim.player[0].pos[1] < y0,
+          "looking up while swimming forward swims upward (-Y)");
+
+    sim.player[0].pitch = 512; /* looking 45 deg DOWN */
+    y0 = sim.player[0].pos[1];
+    for (i = 0; i < 15; i++)
+        q2_sim_tick(&sim, &in, Q2_DT_NOMINAL);
+    check(sim.player[0].vel[1] > 0 && sim.player[0].pos[1] > y0,
+          "looking down while swimming forward swims downward (+Y)");
+    q2_sim_free(&sim);
+}
+
 int main(void)
 {
     printf("Q2PSX-PC simulation tests\n\n");
@@ -7154,6 +7330,8 @@ int main(void)
     test_one_random_stream();
     test_solid_box_frame();
     test_teleport_fade();
+    test_double_door_portal_seal();
+    test_ladder_and_swim_pitch();
 
     printf("\n%d checks, %d failures\n", g_checks, g_failures);
     printf("%s\n", g_failures == 0 ? "PASS" : "FAIL");

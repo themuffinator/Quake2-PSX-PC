@@ -1241,9 +1241,13 @@ static void mover_move(q2_mover_set *set, q2_mover *m, s32 dt, int dir)
      * stops a double door going opaque the instant its first leaf shuts.
      *
      * 0x80025C5C-0x80025C74 writes bit 15 of the portal node's `flags08`: set
-     * on the tick the leaf settles fully CLOSED, cleared otherwise, and the
-     * write skipped entirely while the partner object's state byte at +0x52 is
-     * non-zero (0x80025C24-0x80025C54).
+     * on the tick the leaf settles fully CLOSED, cleared otherwise. The partner
+     * check at 0x80025C24-0x80025C54 is skipped when `settled == 0`
+     * (`0x80025C28: beq s2, zero, 0x80025C5C`): unsealing NEVER waits for the
+     * partner, only re-sealing skips the write while the partner's state byte
+     * at +0x52 is non-zero. Checking the partner on unseal as well kept every
+     * MOVER_C double door permanently sealed, because leaf 0 always leaves
+     * Q2_MV_IDLE before leaf 1 ticks.
      *
      * `sealed` is that bit. It is recorded on the mover rather than written
      * into the client's node-hidden array, because that array has another
@@ -1254,7 +1258,7 @@ static void mover_move(q2_mover_set *set, q2_mover *m, s32 dt, int dir)
     if (m->portal_node >= 0) {
         bool partner_busy = false;
 
-        if (m->partner >= 0 && (u32)m->partner < set->count)
+        if (settled && m->partner >= 0 && (u32)m->partner < set->count)
             partner_busy = set->movers[m->partner].state != Q2_MV_IDLE;
 
         if (!partner_busy)
