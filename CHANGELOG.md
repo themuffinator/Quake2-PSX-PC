@@ -20,12 +20,10 @@ change; see [`docs/RELEASING.md`](docs/RELEASING.md).
 ## [Unreleased]
 
 ### Reconstruction
-- **Opening a double door now unseals its portal the console's way.** `MOVER_C` double doors unseal their zone portals unconditionally as they open (matching `0x80025C28`), so rooms behind an opened double door no longer stay culled, and mover portal seals are recomputed when a save is restored.
-- **Climbing ladders and swimming up or down follow the view again.** Player pitch now passes into the movement rotation un-negated (`wish_to_world`, `0x8003AB60` / `0x8006F220`), so looking up climbs and looking down descends instead of the reverse.
-- **Backtracking within a unit keeps its secrets and kills.** Revisiting a map in the same unit (for example BASE2 to BASE3 and back) preserves the map's found secrets and each zone's kill tally, with the mission-row fallback at `0x80022210` after a save is loaded.
+- _Nothing yet._
 
 ### Client
-- **The uplink cutscenes are centred in widescreen.** The `QENDMIS1`..`5` uplink sprites are placed through the UI range of the adaptive widescreen framebuffer, and screen placement uses the whole adaptive buffer, so they are no longer drawn off-centre.
+- _Nothing yet._
 
 ### Rendering and audio
 - _Nothing yet._
@@ -42,6 +40,15 @@ change; see [`docs/RELEASING.md`](docs/RELEASING.md).
 ### Documentation
 - _Nothing yet._
 
+## [0.5.1] - 2026-12-11
+
+### Reconstruction
+- **Opening a double door now unseals its portal the console's way.** `MOVER_C` double doors unseal their zone portals unconditionally as they open (matching `0x80025C28`), so rooms behind an opened double door no longer stay culled, and mover portal seals are recomputed when a save is restored.
+- **Climbing ladders and swimming up or down follow the view again.** Player pitch now passes into the movement rotation un-negated (`wish_to_world`, `0x8003AB60` / `0x8006F220`), so looking up climbs and looking down descends instead of the reverse.
+- **Backtracking within a unit keeps its secrets and kills.** Revisiting a map in the same unit (for example BASE2 to BASE3 and back) preserves the map's found secrets and each zone's kill tally, with the mission-row fallback at `0x80022210` after a save is loaded.
+
+### Client
+- **The uplink cutscenes are centred in widescreen.** The `QENDMIS1`..`5` uplink sprites are placed through the UI range of the adaptive widescreen framebuffer, and screen placement uses the whole adaptive buffer, so they are no longer drawn off-centre.
 ## [0.5.0] - 2026-12-08
 
 ### Reconstruction
