@@ -140,7 +140,7 @@ Q2PSX-PC is an open-source (GPLv2) native PC recreation of **Hammerhead's 1999 P
 A short note for a fix-only release; the launch article above stays the profile's main announcement.
 
 **Article Title:** `Q2PSX-PC 0.5.1: Doors, Ladders and Revisits Fixed`
-**Status:** drafted 11 Dec 2026, not yet posted.
+**Published:** [11 Dec 2026](https://www.moddb.com/mods/q2psx-pc/news/q2psx-pc-051-doors-ladders-and-revisits-fixed), as **News**, *Release everywhere*, platforms Windows, Mac and Linux, linked to the Q2PSX-PC profile, tagged like the launch article plus `Patch`. The published copy follows the text below in the launch article's HTML style, with the gallery images `02_q2psx_widescreen_atmosphere.png` and `05_q2psx_weapons_and_flares.png` after the intro and after the fixes, because *Release everywhere* needs two. The add form has no release choice: a new article saves as *Release when the date hits*, so open **Edit news**, choose *Release everywhere* and save again. That released it straight away; until then it showed as awaiting authorisation.
 **Article Thumbnail:** `.branding/promo/moddb/q2psx_moddb_news_thumb_0.5.1_1200x630.png`, the launch thumbnail rebuilt with the 0.5.1 badge by `build_social_card_1200x630` in `scripts/build_promo_kit.py`. Rebuild it from the same `security_wide_clean` capture rather than rerunning the whole kit, which would overwrite the 0.5.0 assets already on ModDB.
 **Summary (≤ 200 chars):** `Q2PSX-PC 0.5.1 is a small fix-up patch: opened double doors reveal the rooms behind them, ladders climb the right way, revisited maps keep their secrets, and uplinks centre in widescreen.`
 
