@@ -135,6 +135,34 @@ Q2PSX-PC is an open-source (GPLv2) native PC recreation of **Hammerhead's 1999 P
 *(Remember: no game data is included — supply your own PlayStation Quake II disc or raw CUE/BIN image.)*
 ```
 
+### Patch article — `Q2PSX-PC 0.5.1`
+
+A short note for a fix-only release; the launch article above stays the profile's main announcement.
+
+**Article Title:** `Q2PSX-PC 0.5.1: Doors, Ladders and Revisits Fixed`
+**Status:** drafted 11 Dec 2026, not yet posted.
+**Article Thumbnail:** `.branding/promo/moddb/q2psx_moddb_news_thumb_0.5.1_1200x630.png`, the launch thumbnail rebuilt with the 0.5.1 badge by `build_social_card_1200x630` in `scripts/build_promo_kit.py`. Rebuild it from the same `security_wide_clean` capture rather than rerunning the whole kit, which would overwrite the 0.5.0 assets already on ModDB.
+**Summary (≤ 200 chars):** `Q2PSX-PC 0.5.1 is a small fix-up patch: opened double doors reveal the rooms behind them, ladders climb the right way, revisited maps keep their secrets, and uplinks centre in widescreen.`
+
+```markdown
+**Q2PSX-PC 0.5.1** is a small patch on top of 0.5.0 for **Windows x64, Linux x64 and macOS Apple silicon**. There are no new features: just four fixes found since the launch, each matched to the console's own code.
+
+### What's Fixed
+
+- **Double doors open properly.** Opening a double door now reveals the rooms behind it, the way the console does, instead of leaving them hidden. A save made with the door open restores it the same way.
+- **Ladders and swimming follow your view again.** Looking up climbs and swims up; looking down goes down. Earlier builds had them reversed.
+- **Going back keeps your progress.** Returning to an earlier map in the same unit (BASE2 to BASE3 and back, for example) keeps the secrets you found there and each area's kill count, including after loading a save.
+- **Uplink screens are centred in widescreen.** The end-of-mission uplink sequences now sit in the middle of the widened frame.
+
+### Download
+
+- **Download Q2PSX-PC 0.5.1:** https://github.com/themuffinator/Quake2-PSX-PC/releases/tag/v0.5.1, or from the Files tab on this profile
+- **Source & Full Changelog:** https://github.com/themuffinator/Quake2-PSX-PC
+- **DarkMatter Discord:** https://discord.gg/T32mFejwR4
+
+*(No game data is included: bring your own PlayStation Quake II disc or raw CUE/BIN image.)*
+```
+
 ---
 
 ## 4. ModDB Media Upload Mapping
