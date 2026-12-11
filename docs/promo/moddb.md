@@ -209,10 +209,13 @@ A profile in setup mode shows only the header, the summary and the setup steps; 
 
 ## 6. Release Files
 
-Each release goes on ModDB as one file per platform. The `v0.5.0` builds were added on 8 Dec 2026, and ModDB's MD5 for each matches the GitHub release archive:
+Each release goes on ModDB as one file per platform. The `v0.5.0` builds were added on 8 Dec 2026 and the `v0.5.1` builds on 11 Dec 2026; ModDB's MD5 for each matches the GitHub release archive:
 
 | ModDB file | Archive | Platform |
 | --- | --- | --- |
+| [Q2PSX-PC 0.5.1 (Windows x64)](https://www.moddb.com/mods/q2psx-pc/downloads/q2psx-pc-051-windows-x64) | `q2psx-pc-0.5.1-windows-x64.zip` | Windows |
+| [Q2PSX-PC 0.5.1 (Linux x64)](https://www.moddb.com/mods/q2psx-pc/downloads/q2psx-pc-051-linux-x64) | `q2psx-pc-0.5.1-linux-x64.tar.gz` | Linux |
+| [Q2PSX-PC 0.5.1 (macOS Apple silicon)](https://www.moddb.com/mods/q2psx-pc/downloads/q2psx-pc-051-macos-apple-silicon) | `q2psx-pc-0.5.1-macos-arm64.tar.gz` | Mac |
 | [Q2PSX-PC 0.5.0 (Windows x64)](https://www.moddb.com/mods/q2psx-pc/downloads/q2psx-pc-050-windows-x64) | `q2psx-pc-0.5.0-windows-x64.zip` | Windows |
 | [Q2PSX-PC 0.5.0 (Linux x64)](https://www.moddb.com/mods/q2psx-pc/downloads/q2psx-pc-050-linux-x64) | `q2psx-pc-0.5.0-linux-x64.tar.gz` | Linux |
 | [Q2PSX-PC 0.5.0 (macOS Apple silicon)](https://www.moddb.com/mods/q2psx-pc/downloads/q2psx-pc-050-macos-apple-silicon) | `q2psx-pc-0.5.0-macos-arm64.tar.gz` | Mac |
@@ -220,7 +223,7 @@ Each release goes on ModDB as one file per platform. The `v0.5.0` builds were ad
 To add a release, open **Add file** on the profile once per archive:
 
 - **Upload file:** click *upload a file from a URL*, paste the GitHub release asset URL (`https://github.com/themuffinator/Quake2-PSX-PC/releases/download/vX.Y.Z/<archive>`) and click **Upload from URL**. ModDB fetches the file itself, so nothing needs downloading first.
-- **Preview image:** `.branding/promo/moddb/q2psx_moddb_logo_1440x1080.png`, the profile logo from section 4. This field has no URL mode.
+- **Preview image:** the profile logo from section 4, `.branding/promo/moddb/q2psx_moddb_logo_1440x1080.png`, saved as a 1440x1080 JPEG named `q2psx-pc-X.Y.Z-preview.jpg` (about 320 KB). This field has no URL mode, and ModDB's media host refuses cross-origin fetches, so the file has to come from disk. Without a file picker, serve a one-line page from `127.0.0.1` that navigates to the **Add file** form with the JPEG's base64 in the URL fragment; a page script can then put it in `localStorage` and on the field through a `DataTransfer`, for all three forms.
 - **Schedule release:** choose **Release file immediately**. The form can default to a scheduled date.
 - **Category** *Full Version*, the one matching **Platform**, and the name `Q2PSX-PC X.Y.Z (<platform>)`.
 - **Summary:** text only, 50 to 1000 characters: what the build is, that it needs your own disc, and how to start it.
